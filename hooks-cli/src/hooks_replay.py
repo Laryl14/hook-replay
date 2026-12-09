@@ -784,21 +784,33 @@ def cancel_case(case, manifest):
         restore_case(case, manifest)
 
 
-def print_status(case, manifest, previous=None):
-    if previous is None:
-        print(f"Case: {case.name}", flush=True)
+def print_capture_status(manifest):
+    print(CAPTURE_MESSAGES[manifest["capture"]], flush=True)
+    if reason := REASONS.get(manifest.get("reason")):
+        print(reason, flush=True)
+
+
+def print_restore_status(case, restore):
+    print(RESTORE_MESSAGES[restore], flush=True)
+    if restore == "needs_recovery":
+        print(f"Review the project hook configuration, then run `hooks recover {case.name}`.",
+              flush=True)
+
+
+def print_status(case, manifest):
+    print(f"Case: {case.name}", flush=True)
+    print_capture_status(manifest)
+    print_restore_status(case, manifest["restore"])
+
+
+def print_progress(case, manifest, previous):
     capture, restore = manifest["capture"], manifest["restore"]
-    if previous is None or capture != previous[0]:
-        print(CAPTURE_MESSAGES[capture], flush=True)
-        if reason := REASONS.get(manifest.get("reason")):
-            print(reason, flush=True)
-    # Repeat the restore outcome when progress reaches a terminal capture
-    # state so the final two outcomes can be read together.
-    if previous is None or restore != previous[1] or capture in {"complete", "cancelled", "incomplete", "failed"}:
-        print(RESTORE_MESSAGES[restore], flush=True)
-        if restore == "needs_recovery":
-            print(f"Review the project hook configuration, then run `hooks recover {case.name}`.",
-                  flush=True)
+    if capture != previous[0] and (capture != "complete" or previous[0] != "input_saved"):
+        print_capture_status(manifest)
+    if restore != previous[1]:
+        print_restore_status(case, restore)
+    if capture == "complete":
+        print("Capture complete. Ready to report or replay.", flush=True)
 
 
 def await_capture(root, case):
@@ -810,7 +822,7 @@ def await_capture(root, case):
                 recover_case(case, manifest)
             current = manifest["capture"], manifest["restore"]
             if current != previous:
-                print_status(case, manifest, previous)
+                print_progress(case, manifest, previous)
                 previous = current
             if current[0] not in {"waiting", "claimed", "input_saved"}:
                 return int(current[0] not in {"complete", "cancelled"} or current[1] == "needs_recovery")
@@ -819,7 +831,7 @@ def await_capture(root, case):
         with lock(root / ".lock"):
             manifest = read_manifest(case)
             cancel_case(case, manifest)
-        print_status(case, manifest)
+        print_progress(case, manifest, previous)
         return 130
 
 
