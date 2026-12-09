@@ -6,7 +6,7 @@ if [[ $# -gt 1 || ( $# -eq 1 && ${1-} != --cancel ) ]]; then
     return 1
 fi
 
-if trial="$(
+if _hooks_replay_demo_new_trial="$(
     if [[ -n ${ZSH_VERSION-} ]]; then
         script=${(%):-%x}
     else
@@ -29,10 +29,11 @@ if trial="$(
         cp -R live-demo "$fresh/project" &&
         cp -p "$fresh/project/.factory/hooks.json" "$fresh/before.json" &&
         printf '%s\n' "$fresh"
-)"; then
-    CDPATH= cd -P -- "$trial/project" >/dev/null || return 1
-    export trial HOOK_REPLAY_HOME="$trial/cases"
+)" && CDPATH= cd -P -- "$_hooks_replay_demo_new_trial/project" >/dev/null; then
+    export trial="$_hooks_replay_demo_new_trial" HOOK_REPLAY_HOME="$_hooks_replay_demo_new_trial/cases"
+    unset _hooks_replay_demo_new_trial
 else
+    unset _hooks_replay_demo_new_trial
     return 1
 fi
 
