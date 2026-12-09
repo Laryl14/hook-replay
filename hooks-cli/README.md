@@ -1,6 +1,6 @@
 # Hooks Replay v1
 
-Capture the next `PostToolUse/Read` invocation of one editable Droid command hook, then replay the exact input locally without another Droid turn. This is a standalone CLI for macOS and Python 3.11 or newer, tested with Droid 1.27.0. It temporarily edits project hook config and does not modify Droid.
+Save the input from the next run of one editable `PostToolUse/Read` hook, then replay it locally without another Droid turn. The saved input is the **capture**. A **case** is the local record identified by its case name. Hooks Replay runs on macOS and Python 3.11 or newer and was tested with Droid 1.27.0. It temporarily edits the project hook configuration and does not modify Droid.
 
 ## Install
 
@@ -10,33 +10,35 @@ From the repository root, with `~/.local/bin` on `PATH`:
 python3 -m venv ~/.local/share/hook-replay/venv && ~/.local/share/hook-replay/venv/bin/pip install ./hooks-cli && mkdir -p ~/.local/bin && ln -s ~/.local/share/hook-replay/venv/bin/hooks ~/.local/bin/hooks
 ```
 
-The venv avoids writing into Homebrew's externally managed Python. `hooks --help` checks the install. The installed wrapper uses absolute interpreter and module paths. Do not move or remove the venv until sessions using the wrapper have reloaded or exited.
+The venv avoids writing into Homebrew's externally managed Python. `hooks --help` checks the install. Do not move or remove the venv until affected Droid sessions have reloaded the original project hook configuration or exited.
 
 ## Capture and replay
 
-1. Keep only one active Droid session using this project, or pause matching activity in every other session. Pause config edits and sync during the capture.
-2. In a second terminal at the same working directory as Droid, run `hooks capture`. Check the displayed command against the original row in `/hooks` → **Effective** and press Enter or Y. N or EOF declines without arming.
-3. **Installed on disk** does not mean loaded in Droid. Open or reopen `/hooks` and select **Effective**. Confirm the expected `PostToolUse/Read` row starts with the printed `: hr-<marker>;` and there is no duplicate. Cancel if you cannot confirm it. Close the view before triggering Read.
-4. Run the desired Read in Droid. The first eligible wrapper to claim the case saves the bytes, attempts to restore the config, and forwards stdin and the original handler's output and exit status. Later invocations run the original without capturing. A different session using the same file can claim it first.
-5. Use the generated name with the commands below. You can omit `[case]` if this project has exactly one case.
+1. Keep only one active Droid session using this project, or pause matching activity in every other session. Pause configuration edits and sync as well.
+2. In a second terminal at the same working directory as Droid, run `hooks capture`. Compare the displayed original hook command with `/hooks` → **Effective** and press Enter or Y. Press N or send EOF to decline without changing the configuration.
+3. When the helper says **Project hook configuration updated.**, the change is on disk, not necessarily loaded in Droid. In Droid, reopen `/hooks` and select **Effective**. Confirm the expected `PostToolUse/Read` row starts with `: hr-<marker>;` and there is no duplicate. Press Ctrl+C in the helper terminal to cancel if you cannot confirm it. Close the view before the next Read.
+4. Run the desired Read in Droid. The helper saves one input, tries to restore the configuration, and runs the original hook command with the same input. Later runs do not save input. A different session using the same configuration can use up the case first.
+5. Use the case name with the commands below. You can omit `[case]` if this project has exactly one case.
 
 | Command | What it does |
 | --- | --- |
-| `hooks status [case]` | Shows capture and on-disk restore states separately. |
+| `hooks status [case]` | Shows whether input was saved and whether the configuration was restored on disk. |
 | `hooks report [case]` | Shows six shareable fields after a complete result. The version is the helper's `droid --version`, unconfirmed for the running session. |
-| `hooks replay [case] --original` | Replays the immutable input to the saved shell command from the recorded working directory. |
+| `hooks replay [case] --original` | Feeds the saved input to the original hook command in its recorded working directory. |
 | `hooks replay [case] -- python3 fixed.py` | Replays to the explicit program and arguments, without an extra shell. |
-| `hooks cancel [case]` | Cancels before a wrapper claims the case. Ctrl+C in the waiting terminal also cancels. |
-| `hooks recover [case]` | Reconciles an interrupted arm or restore. Each helper command also checks the local journal at startup. |
+| `hooks cancel [case]` | Cancels before the hook run starts for this case. Ctrl+C in the waiting terminal also cancels. |
+| `hooks recover [case]` | Checks and retries configuration restoration after an interruption. The helper also checks for interrupted cases on startup. |
 | `hooks delete <case>` | Deletes a local case once it is no longer outstanding and restoration is resolved. |
 
-Replay uses your current environment. Run only trusted commands, and use an isolated target if a handler has side effects. For serialized input above 8 MiB, the wrapper forwards the full input where possible but saves no event and marks the case incomplete. An interrupted handler with no recorded outcome cannot be reported or replayed. An interrupted foreground wait may leave the config armed; run `hooks cancel` before continuing if you no longer want it to capture.
+The report's `invocations` field counts captured runs, not all hook runs. In the demo, the hook runs twice and `invocations` is `1`.
+
+Replay uses your current environment. Run only trusted commands, and use an isolated target if a command has side effects. Above 8 MiB of serialized input, the helper forwards the full input where possible but does not save it. A case without a recorded hook result cannot be reported or replayed. If the helper terminal closes unexpectedly, run `hooks cancel` before continuing if you no longer want to save the next input.
 
 The private store defaults to `~/Library/Application Support/hook-replay/<project-id>/<case>/`, outside the checkout. `HOOK_REPLAY_HOME` can set an absolute, owner-only base directory outside the checkout. The project ID is the SHA-256 of the absolute canonical `.factory/hooks.json` path. Keep `event.json`, config snapshots, local outputs and audits private. Share only the reviewed `hooks report` output.
 
-`Restore: restored` means the original bytes and mode are on disk. Reopen **Effective** to verify reload. If you see `needs_recovery`, the helper kept the edited file and both snapshots. Reconcile the file yourself rather than replacing another person's edits. Then run `hooks recover`. The helper does not retry the original live handler.
+When the helper says **Original project hook configuration restored on disk.**, the original bytes and permissions are back. Reopen **Effective** to verify Droid reloaded them. If the helper says it could not restore automatically, review the current file and the original and temporary configuration snapshots in the case directory. Keep a separate copy of any changes before putting back the original configuration. Run `hooks recover` to confirm restoration before reapplying those changes. The helper does not retry the original hook command.
 
-## Supported hook config
+## Technical notes: supported hook configuration
 
 The [public Droid hooks documentation](https://docs.factory.com/harness/hooks) describes project, folder and user configuration, plus org, runtime `--settings` and plugin sources. The helper selects the hook in the working directory's `.factory/hooks.json`. It checks readable `settings.local.json` and `settings.json` hook maps, standalone `hooks.json`, and the legacy `hooks/hooks.json` when the standalone file is absent. It checks known project and user files, including ancestor `.factory` directories through the Git root for a nested workspace. It refuses competing Read commands even when Droid might deduplicate or override a copy. The helper does not resolve session-only settings, managed configs or plugin hooks. Check Effective for those sources.
 
@@ -48,7 +50,9 @@ If the helper can’t acquire the project lock in time, the original hook still 
 
 ## Rehearse capture and offline replay
 
-Use a new copy outside the Git checkout so Droid loads `.factory/hooks.json` in the **Project** scope. From the repository root in the helper terminal:
+Use exactly two terminals: **Helper** for shell commands and **Droid** for the Droid session. Start with a fresh copy outside the Git checkout so Droid loads `.factory/hooks.json` in the **Project** scope.
+
+**1. Helper:** From the repository root, create the demo project and print the Droid prompt. Copy the prompt now, before `hooks capture` takes over this terminal.
 
 ```sh
 trial="$(mktemp -d "${TMPDIR:-/tmp}/hooks-capture.XXXXXXXX")"
@@ -59,15 +63,20 @@ export HOOK_REPLAY_HOME="$trial/cases"
 test ! -e audit.jsonl
 cp -p .factory/hooks.json "$trial/before.json"
 printf 'Droid working directory: %s\n' "$PWD"
-```
-
-In a second terminal, `cd` to the printed directory and run `droid`. In the helper terminal run `hooks capture` and press Enter. Confirm the single marked row in `/hooks` → **Effective**, then close it. Print and paste this prompt into Droid:
-
-```sh
 printf 'In one Script call, await tools.Read for %s/first.txt, then immediately await tools.Read for %s/second.txt. Do not retry or call any other inner tool. Reply only PAIR_DONE.\n' "$PWD" "$PWD"
 ```
 
-Expect both native TypeErrors and `PAIR_DONE`. Reopen **Effective** and check that `python3 handler.py` is back. In the helper terminal, once capture finishes:
+**2. Droid:** `cd` to the printed directory and run `droid`. Open `/hooks` → **Effective**, check for the original `python3 handler.py` row, and close the view.
+
+**3. Helper:** Run `hooks capture` and press Enter. This terminal waits until the input and result are saved, or you cancel.
+
+```sh
+hooks capture
+```
+
+**4. Droid:** Reopen `/hooks` → **Effective** to check for the single marked row. Close it, then paste and send the prompt you copied in step 1. Expect two TypeErrors (Ctrl+O opens the details) and `PAIR_DONE`. After the helper reports restoration, reopen **Effective** and check that `python3 handler.py` is back.
+
+**5. Helper:** Wait for `Saved input from one hook run.` and `Original project hook configuration restored on disk.` At the shell prompt, verify the configuration, show the report, and compare the capture with the first Read:
 
 ```sh
 cmp "$trial/before.json" .factory/hooks.json
@@ -82,11 +91,11 @@ assert [record["fixture"] for record in audit] == ["first.txt", "second.txt"]
 event = pathlib.Path(sys.argv[1]).read_bytes()
 assert len(event) == audit[0]["bytes"]
 assert hashlib.sha256(event).hexdigest() == audit[0]["sha256"]
-print("Two handler invocations. Saved input matches the first only.")
+print("The original hook command ran twice. The capture matches the first run only.")
 PY
 ```
 
-With Droid idle, replay both handlers. The failing replay also adds an audit row, so do the two-read audit check first.
+**6. Helper:** Leave Droid idle and replay both commands. The original hook command also adds an audit row during replay, so do the two-read audit check first.
 
 ```sh
 shasum -a 256 "$case_dir/event.json" > "$trial/event-before.sha256"
@@ -110,7 +119,7 @@ The original replay prints the same TypeError. The corrected replay reports `FIR
 
 ## Rehearse cancellation before a Read
 
-Exit the previous Droid session. In a helper terminal at the repository root:
+Reuse the same two terminals. Exit the previous Droid session. **1. Helper:** Return to the repository root, make a fresh copy, and copy the printed prompt before starting `hooks capture`.
 
 ```sh
 trial="$(mktemp -d "${TMPDIR:-/tmp}/hooks-cancel.XXXXXXXX")"
@@ -121,9 +130,14 @@ export HOOK_REPLAY_HOME="$trial/cases"
 test ! -e audit.jsonl
 cp -p .factory/hooks.json "$trial/before.json"
 printf 'Droid working directory: %s\n' "$PWD"
+printf 'Use Read exactly once on %s/first.txt. Do not use any other inner tool. Reply only CANCEL_CHECK_DONE.\n' "$PWD"
 ```
 
-In a second terminal, `cd` to the printed directory and run `droid`. Run `hooks capture` in the helper terminal and press Enter. Confirm the marked row in `/hooks` → **Effective**, but do not run a tool. Press Ctrl+C in the helper terminal, then run:
+**2. Droid:** `cd` to the printed directory and run `droid`.
+
+**3. Helper:** Run `hooks capture` and press Enter. **Droid:** Confirm the marked row in `/hooks` → **Effective**, but do not run a tool.
+
+**4. Helper:** Press Ctrl+C. At the shell prompt, check that no input was saved and the original configuration is back:
 
 ```sh
 hooks status
@@ -131,10 +145,13 @@ cmp "$trial/before.json" .factory/hooks.json
 test "$(stat -f '%Lp' "$trial/before.json")" = "$(stat -f '%Lp' .factory/hooks.json)"
 case_dir="$(find "$HOOK_REPLAY_HOME" -type f -name case.json -exec dirname {} \;)"
 test ! -e "$case_dir/event.json" && test ! -e "$case_dir/result.json"
-printf 'Use Read exactly once on %s/first.txt. Do not use any other inner tool. Reply only CANCEL_CHECK_DONE.\n' "$PWD"
 ```
 
-Expect `Capture: cancelled` and `Restore: restored`. Reopen **Effective** to check that only `python3 handler.py` remains. Close the view and send the printed prompt. Check for one original failure, `CANCEL_CHECK_DONE`, and no saved input or result:
+Expect `Cancelled before saving any hook input.` and `Original project hook configuration restored on disk.`
+
+**5. Droid:** Reopen **Effective** to check that only `python3 handler.py` remains. Close the view and send the prompt you copied in step 1. Expect one original failure and `CANCEL_CHECK_DONE`.
+
+**6. Helper:** Check that the original hook command ran once, with no saved input or result:
 
 ```sh
 python3 - <<'PY'

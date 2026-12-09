@@ -1,134 +1,60 @@
-# Hooks Replay v1: demo script
+# Hooks Replay: five-minute demo
 
-About 10 minutes. Two terminals side by side: **Droid** on the left (at least 150 columns wide, so the marker shows in `/hooks`), **Helper** on the right. Every command below was exercised in the live rehearsal; the full verification version is in `hooks-cli/README.md`.
+Use two terminals: **Helper** for shell commands and **Droid** for the running session. Give Droid at least 150 columns so the marker is easy to see. The [install and rehearsal guide](../hooks-cli/README.md) has the copy-and-paste commands, verification checks, and cleanup steps.
 
-## Before the audience arrives
+## Before the demo
 
-In the **Helper** terminal, from the repo root (`/Users/larylli/code/hook-replay`):
+In **Helper**, follow step 1 of [Rehearse capture and offline replay](../hooks-cli/README.md#rehearse-capture-and-offline-replay) to make a fresh demo project outside the checkout. **Copy the two-Read prompt now.** After you start `hooks capture`, Helper will not have a shell prompt until it finishes or you cancel.
 
-```sh
-hooks --help >/dev/null && echo ready
-trial="$(mktemp -d "${TMPDIR:-/tmp}/hooks-demo.XXXXXXXX")"; trial="$(cd "$trial" && pwd -P)"
-cp -R live-demo "$trial/project" && cd "$trial/project"
-export HOOK_REPLAY_HOME="$trial/cases"
-cp -p .factory/hooks.json "$trial/before.json"
-printf 'cd %s\n' "$PWD"
+In **Droid**, start the session in the printed directory. Open `/hooks` → **Effective** and show the single Project row for `python3 handler.py`. Close the view.
+
+## 1. Choose what to save
+
+**Say:** “The file read succeeds, but the hook that runs afterward fails. We need the input Droid sent to that hook, not just the prompt the developer typed.”
+
+**Helper:** Run `hooks capture`. Read the three labeled lines:
+
+```text
+Runs after: Droid reads a file
+Command: python3 handler.py
+Event: PostToolUse/Read
+Capture the next run of this hook? [Y/n]
 ```
 
-The copy must live outside the git checkout so Droid treats its hook as a **Project** hook, like a real customer project.
+Press Enter. Point out the case name, **Project hook configuration updated.**, and the line **Before the next read, open /hooks → Effective and look for hr-…**.
 
-In the **Droid** terminal, paste the printed `cd …` line, then run `droid`.
+## 2. Confirm, then run two reads
 
----
+**Say:** “The file changed on disk. Let's check that Droid has loaded it before we read anything.”
 
-## Scene 1: The problem
+**Droid:** Open `/hooks` → **Effective**. Find the single row starting with `: hr-<marker>;`, matching the marker shown in Helper. If it is missing or duplicated, press Ctrl+C in Helper and do not send the prompt. Otherwise close the view and paste the prompt copied during setup.
 
-**Say:** "This customer has a hook that runs every time Droid reads a file. The read succeeds, but their hook crashes right after. They can tell support what they asked Droid, but not what Droid actually passed to the hook. That input is what we need to debug it."
+Show both TypeErrors (Ctrl+O opens native details) and `PAIR_DONE`. In **Helper**, point out:
 
-**Do:**
-- Helper: `cat .factory/hooks.json` (one `PostToolUse` hook, matcher `Read`, runs `python3 handler.py`).
-- Droid: `/hooks` → Tab to **Effective**. Point at the one row ending in `python3 handler.py`. Close it.
-
-## Scene 2: Pick the hook, no flags
-
-**Say:** "The customer runs one command. No hook IDs, no case names. It finds the hook and tells them in plain words what it will capture."
-
-**Do:**
-- Helper: `hooks capture`
-- Point at: "After Droid reads a file", `python3 handler.py`, `PostToolUse/Read`, and "Capture the next run of this hook? [Y/n]".
-- Press **Enter**.
-- Point at: the case name, "Installed on disk.", the `Marker: hr-…` line, and "Waiting for the next file read. Continue working in Droid."
-
-(Optional, before pressing Enter: run it once and press **N** to show it exits and the file is untouched: `cmp "$trial/before.json" .factory/hooks.json`.)
-
-## Scene 3: Confirm Droid picked it up
-
-**Say:** "'On disk' doesn't mean Droid has loaded it yet. So we check what Droid itself says it will run."
-
-**Do:**
-- Droid: `/hooks` → **Effective**. The row now starts with `: hr-<marker>;`, matching the helper's marker, and there is only one row. Close the view.
-
-## Scene 4: The customer keeps working
-
-**Say:** "Now the customer just keeps working. Nothing about their session changes. Their hook still runs, still fails the same way."
-
-**Do:**
-- Helper (a new tab or after the capture finishes is fine; you can also print it beforehand): 
-  ```sh
-  printf 'In one Script call, await tools.Read for %s/first.txt, then immediately await tools.Read for %s/second.txt. Do not retry or call any other inner tool. Reply only PAIR_DONE.\n' "$PWD" "$PWD"
-  ```
-  Tip: print this during setup and keep it on your clipboard, since the Helper terminal is busy waiting.
-- Droid: paste the prompt.
-- Point at: two hook errors (the same TypeError, once per read) and the turn finishing with `PAIR_DONE`.
-- Helper: point at the progress lines: captured, result recorded, config restored.
-
-**Say:** "Two reads, two real hook runs, and only the first input was saved. The capture turned itself off right after."
-
-## Scene 5: Everything is back to normal
-
-**Say:** "The config is exactly what it was before. Same bytes, same permissions."
-
-**Do:**
-- Helper: `cmp "$trial/before.json" .factory/hooks.json && echo identical`
-- Droid: `/hooks` → **Effective** shows `python3 handler.py` again, no marker.
-
-## Scene 6: What the customer sends support
-
-**Say:** "This is what the customer shares. Six facts, no file contents, no paths, no commands."
-
-**Do:**
-- Helper: `hooks report`
-- Walk the fields: event `PostToolUse`, tool `Read`, Droid version (flagged unconfirmed, because the helper checks the installed binary, not the running session), invocations 1, exit status 1, read result type `str`.
-- Optional: `hooks status` shows capture `complete` and restore `restored` as two separate facts.
-
-## Scene 7: Reproduce the bug without Droid
-
-**Say:** "Now the engineer side. We feed that exact captured input back into the original handler. No new Droid turn, no new file read."
-
-**Do:** (leave Droid idle, or `/exit` it)
-- Helper: `hooks replay --original; echo "exit=$?"`
-- Point at: the same TypeError and `exit=1`. The bug is reproduced offline.
-
-**Say:** "The handler expected a `content` field, but Read hands back plain text."
-
-## Scene 8: Prove the fix on the same input
-
-**Say:** "Here's the fix. We run it against the same captured input. Passing isn't enough. It has to produce the right value from the first file."
-
-**Do:**
-- Helper: `cat first.txt` (shows `inventory=FIRST_REPLAY_DUMMY`)
-- Helper: `hooks replay -- python3 fixed.py; echo "exit=$?"`
-- Point at: `DEMO: processed inventory=FIRST_REPLAY_DUMMY` and `exit=0`. It's the first read's value, not the second's.
-
-**Say:** "Same input, fixed handler, correct answer. And the saved input is untouched, so we can replay it as many times as we want."
-
-## Scene 9 (optional): Changing your mind
-
-**Say:** "If the customer arms a capture and changes their mind, cancelling puts everything back and nothing is saved."
-
-**Do:**
-- Helper: `hooks delete <case-name-from-scene-2>` (clears the finished case so status is unambiguous)
-- Helper: `hooks capture`, press **Enter**, then **Ctrl+C**.
-- Helper: `hooks status` shows capture `cancelled`, restore `restored`. `cmp "$trial/before.json" .factory/hooks.json && echo identical`.
-- Droid: `/hooks` → **Effective** shows only `python3 handler.py`.
-
-## Close
-
-**Say:** "One command for the customer, no changes to Droid itself, the config always goes back, and support gets a real, replayable input with only six safe facts shared."
-
-## Teardown
-
-```sh
-# Droid terminal: /exit
-hooks delete <case-name>     # for each case still listed by `hooks status`
-cd / && rm -rf "$trial"
+```text
+Saved input from one hook run.
+Original project hook configuration restored on disk.
 ```
 
-Keep everything under `$trial` private (captured input, audit). Share only `hooks report` output.
+**Say:** “The original hook command ran twice. Only the input from the first run was saved.” Reopen **Effective** in Droid to show `python3 handler.py` again.
 
-## If something goes wrong
+## 3. Share the report and replay the same input
 
-- Marker not visible in Effective: widen the Droid terminal, reopen `/hooks`. If it still doesn't show, `Ctrl+C` the helper and re-arm.
-- Hook errors not shown in Droid: `Ctrl+O` toggles the native hook details.
-- Helper says a case is already outstanding: it shows that case instead of arming a new one. Use `hooks cancel` or `hooks status`.
-- `hooks status` says `needs_recovery`: someone edited the config during capture. The edit and both snapshots are kept. Fix the file by hand, then `hooks recover`.
+**Helper:** Run `hooks report`. Point to the six fields: event, tool, Droid version, `invocations`, exit status and Read result type. The report attributes the version to the helper's `droid --version`, not the running session. No file contents, commands, or local paths are in the report.
+
+Leave **Droid** idle. In **Helper**, run `hooks replay --original` and show the same TypeError and exit 1. Then run `hooks replay -- python3 fixed.py` and show exit 0 and `FIRST_REPLAY_DUMMY`. Compare it with the value in `first.txt`, not the second fixture.
+
+**Say:** “Same input, different command. We reproduced the failure and verified the fix without another Droid turn.”
+
+## Optional: cancel before saving input
+
+Use the fresh copy and pre-copied prompt in [Rehearse cancellation before a Read](../hooks-cli/README.md#rehearse-cancellation-before-a-read). Start `hooks capture`, press Enter, confirm the marker in **Droid**, then press Ctrl+C in **Helper** without running a tool. Show both outcomes:
+
+```text
+Cancelled before saving any hook input.
+Original project hook configuration restored on disk.
+```
+
+Check the original hook command in **Effective** before sending the pre-copied prompt. One hook run should fail as before, with no saved input.
+
+Follow the guide to delete finished cases. Keep saved input and audit data private. Share only the reviewed report.
