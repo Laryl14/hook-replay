@@ -122,6 +122,7 @@ assert json.loads(pathlib.Path(sys.argv[1]).read_text()) == {
     "systemMessage": f"DEMO: processed inventory={expected}"
 }
 PY
+cat "$trial/fixed-output.json"
 shasum -a 256 -c "$trial/event-before.sha256"
 ```
 

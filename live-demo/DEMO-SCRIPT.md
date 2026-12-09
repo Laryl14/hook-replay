@@ -45,7 +45,7 @@ If the hook result is still pending when the first line appears, that line reads
 
 **Helper:** Run `hooks report`. Point to the six fields: event, tool, Droid version, `invocations`, exit status and Read result type. The report attributes the version to the helper's `droid --version`, not the running session. No file contents, commands, or local paths are in the report.
 
-Leave **Droid** idle. In **Helper**, run `hooks replay --original` and show the same TypeError and exit 1. Then run `hooks replay -- python3 fixed.py` and show exit 0 and `FIRST_REPLAY_DUMMY`. Compare it with the value in `first.txt`, not the second fixture.
+Leave **Droid** idle. In **Helper**, follow step 6 of the rehearsal guide. Show the original replay's TypeError and exit 1, then the corrected replay's exit 0. After the check against `first.txt`, show the printed `fixed-output.json` with `FIRST_REPLAY_DUMMY`, not the value from the second fixture.
 
 **Say:** “Same input, different command. We reproduced the failure and verified the fix without another Droid turn.”
 
