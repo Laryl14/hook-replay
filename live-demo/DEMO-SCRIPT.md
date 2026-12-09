@@ -29,12 +29,15 @@ Press Enter. Point out the case name, **Project hook configuration updated.**, a
 
 **Droid:** Open `/hooks` → **Effective**. Find the single row starting with `: hr-<marker>;`, matching the marker shown in Helper. If it is missing or duplicated, press Ctrl+C in Helper and do not send the prompt. Otherwise close the view and paste the prompt copied during setup.
 
-Show both TypeErrors (Ctrl+O opens native details) and `PAIR_DONE`. In **Helper**, point out:
+Show both TypeErrors (Ctrl+O opens native details) and `PAIR_DONE`. Wait for the Helper shell prompt to return. Point out the final lines:
 
 ```text
 Saved input from one hook run.
 Original project hook configuration restored on disk.
+Capture complete. Ready to report or replay.
 ```
+
+If the hook result is still pending when the first line appears, that line reads `Saved input from one hook run. Waiting for the hook result.`
 
 **Say:** “The original hook command ran twice. Only the input from the first run was saved.” Reopen **Effective** in Droid to show `python3 handler.py` again.
 

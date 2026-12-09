@@ -76,7 +76,17 @@ hooks capture
 
 **4. Droid:** Reopen `/hooks` → **Effective** to check for the single marked row. Close it, then paste and send the prompt you copied in step 1. Expect two TypeErrors (Ctrl+O opens the details) and `PAIR_DONE`. After the helper reports restoration, reopen **Effective** and check that `python3 handler.py` is back.
 
-**5. Helper:** Wait for `Saved input from one hook run.` and `Original project hook configuration restored on disk.` At the shell prompt, verify the configuration, show the report, and compare the capture with the first Read:
+**5. Helper:** Wait for the Helper shell prompt to return. On success, expect these final lines:
+
+```text
+Saved input from one hook run.
+Original project hook configuration restored on disk.
+Capture complete. Ready to report or replay.
+```
+
+If the hook result is still pending when the first line appears, that line reads `Saved input from one hook run. Waiting for the hook result.`
+
+At the shell prompt, verify the configuration, show the report, and compare the capture with the first Read:
 
 ```sh
 cmp "$trial/before.json" .factory/hooks.json
