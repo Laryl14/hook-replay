@@ -66,7 +66,7 @@ printf 'Droid working directory: %s\n' "$PWD"
 printf 'In one Script call, await tools.Read for %s/first.txt, then immediately await tools.Read for %s/second.txt. Do not retry or call any other inner tool. Reply only PAIR_DONE.\n' "$PWD" "$PWD"
 ```
 
-**2. Droid:** `cd` to the printed directory and run `droid`. Open `/hooks` → **Effective**, check for the original `python3 handler.py` row, and close the view.
+**2. Droid:** `cd` to the printed directory and run `droid`. If Droid asks whether to trust the disposable demo folder, check the displayed path and choose **Trust this folder**. Open `/hooks` → **Effective**, check for the original `python3 handler.py` row, and close the view.
 
 **3. Helper:** Run `hooks capture` and press Enter. This terminal waits until the input and result are saved, or you cancel.
 
@@ -133,7 +133,7 @@ printf 'Droid working directory: %s\n' "$PWD"
 printf 'Use Read exactly once on %s/first.txt. Do not use any other inner tool. Reply only CANCEL_CHECK_DONE.\n' "$PWD"
 ```
 
-**2. Droid:** `cd` to the printed directory and run `droid`.
+**2. Droid:** `cd` to the printed directory and run `droid`. If Droid asks whether to trust the disposable demo folder, check the displayed path and choose **Trust this folder**.
 
 **3. Helper:** Run `hooks capture` and press Enter. **Droid:** Confirm the marked row in `/hooks` → **Effective**, but do not run a tool.
 

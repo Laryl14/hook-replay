@@ -6,7 +6,7 @@ Use two terminals: **Helper** for shell commands and **Droid** for the running s
 
 In **Helper**, follow step 1 of [Rehearse capture and offline replay](../hooks-cli/README.md#rehearse-capture-and-offline-replay) to make a fresh demo project outside the checkout. **Copy the two-Read prompt now.** After you start `hooks capture`, Helper will not have a shell prompt until it finishes or you cancel.
 
-In **Droid**, start the session in the printed directory. Open `/hooks` → **Effective** and show the single Project row for `python3 handler.py`. Close the view.
+In **Droid**, start the session in the printed directory. If Droid asks whether to trust the disposable demo folder, check the displayed path and choose **Trust this folder**. Open `/hooks` → **Effective** and show the single Project row for `python3 handler.py`. Close the view.
 
 ## 1. Choose what to save
 
@@ -48,7 +48,7 @@ Leave **Droid** idle. In **Helper**, run `hooks replay --original` and show the 
 
 ## Optional: cancel before saving input
 
-Use the fresh copy and pre-copied prompt in [Rehearse cancellation before a Read](../hooks-cli/README.md#rehearse-cancellation-before-a-read). Start `hooks capture`, press Enter, confirm the marker in **Droid**, then press Ctrl+C in **Helper** without running a tool. Show both outcomes:
+Use the fresh copy and pre-copied prompt in [Rehearse cancellation before a Read](../hooks-cli/README.md#rehearse-cancellation-before-a-read). Start **Droid** in the fresh copy. If Droid asks whether to trust the disposable demo folder, check the displayed path and choose **Trust this folder**. Start `hooks capture`, press Enter, confirm the marker in **Droid**, then press Ctrl+C in **Helper** without running a tool. Show both outcomes:
 
 ```text
 Cancelled before saving any hook input.
