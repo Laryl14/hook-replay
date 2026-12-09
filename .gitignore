@@ -1,0 +1,20 @@
+# Raw captures, audits and private case data stay local (never shareable)
+**/private/
+setup-private/
+**/.factory/.hook-replay/
+live-demo/audit*
+live-demo/**/*.jsonl
+# Earlier raw evidence logs are local reference only; v1 evidence is curated
+evidence/*
+!evidence/v1/
+evidence/v1/raw/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/
+build/
+dist/
+.DS_Store

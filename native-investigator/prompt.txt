@@ -1,0 +1,22 @@
+Investigate a local Droid hook from only the following visible evidence. Do not use any tools or inspect any files. No raw event or fixture content was provided.
+
+Droid CLI 1.27.0, expanded hook row for a successful Read of fixture.txt:
+Hooks PostToolUse → Read
+  faulty.py : Exit code 1
+  content = event["tool_response"]["content"]
+  TypeError: string indices must be integers, not 'str'
+
+Parser excerpt from the integration owner:
+```python
+import json, sys
+event = json.load(sys.stdin)
+if (event["hook_event_name"], event["tool_name"]) != ("PostToolUse", "Read"):
+    sys.exit("expected a PostToolUse Read event")
+content = event["tool_response"]["content"]
+key, separator, value = content.rstrip("\n").partition("=")
+if (key, separator) != ("inventory", "=") or not value or "\n" in value:
+    sys.exit("expected one inventory record")
+print(json.dumps({"systemMessage": f"DEMO: processed inventory={value}"}))
+```
+
+Return one JSON object only, with "event" (a minimal representative event, invent a dummy value different from any unknown live data), "replacement_line" (the smallest parser fix), "expected_result" (the full expected systemMessage from your sample), and "guesses" (what the native row does not show and what offline testing this sample cannot prove).

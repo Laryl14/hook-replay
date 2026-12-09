@@ -1,0 +1,1 @@
+inventory=BASELINE_REPLAY_DUMMY
