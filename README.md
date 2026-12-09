@@ -2,11 +2,27 @@ Hooks Replay saves the input from one Droid hook run so you can reproduce a fail
 
 ## Try it
 
-[Install `hooks` and follow the two-terminal rehearsal](hooks-cli/README.md). The three commands you'll use are:
+[Install `hooks`](hooks-cli/README.md#install). From the repository root in **Helper**, set up the disposable project:
 
-1. `hooks capture` — get ready to save the next time the selected hook runs.
-2. `hooks report` — show six shareable facts about the completed capture.
-3. `hooks replay --original` — feed the same input back into the original hook command, without another Droid turn.
+```sh
+source live-demo/setup.sh
+```
+
+Copy the printed prompt and use the printed launch command in **Droid**. In **Helper**, start capture:
+
+```sh
+hooks capture
+```
+
+In Droid, open `/hooks`, press Tab until **Effective**, and check the marker. Press Esc to close, then send the prompt. Once the Helper shell prompt returns, report the capture and replay it against both commands:
+
+```sh
+hooks report
+hooks replay --original
+hooks replay -- python3 fixed.py
+```
+
+The original replay fails; the replacement shows the first file's inventory value. See the [two-terminal rehearsal](hooks-cli/README.md#rehearse-capture-and-offline-replay) for details and verification.
 
 ## What's in this repo
 
