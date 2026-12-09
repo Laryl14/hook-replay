@@ -12,24 +12,25 @@ if trial="$(
     else
         script=${BASH_SOURCE[0]}
     fi
-    root=$(CDPATH= cd -P -- "$(dirname -- "$script")/.." && pwd -P) || return 1
+    # Interactive zsh can print the destination even without a CDPATH search.
+    root=$(CDPATH= cd -P -- "$(dirname -- "$script")/.." >/dev/null && pwd -P) || return 1
     if [[ $(pwd -P) != "$root" ]]; then
         printf '%s\n' 'Run source live-demo/setup.sh from the Hooks Replay repository root.' >&2
         return 1
     fi
-    tmp=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" && pwd -P) || return 1
+    tmp=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" >/dev/null && pwd -P) || return 1
     if [[ $tmp == "$root" || $tmp == "$root/"* ]] ||
         git -C "$tmp" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         printf '%s\n' 'Set TMPDIR to a directory outside any Git checkout, then rerun setup.' >&2
         return 1
     fi
     fresh=$(mktemp -d "$tmp/hooks-demo.XXXXXXXX") &&
-        fresh=$(CDPATH= cd -P -- "$fresh" && pwd -P) &&
+        fresh=$(CDPATH= cd -P -- "$fresh" >/dev/null && pwd -P) &&
         cp -R live-demo "$fresh/project" &&
         cp -p "$fresh/project/.factory/hooks.json" "$fresh/before.json" &&
         printf '%s\n' "$fresh"
 )"; then
-    CDPATH= cd -P -- "$trial/project" || return 1
+    CDPATH= cd -P -- "$trial/project" >/dev/null || return 1
     export trial HOOK_REPLAY_HOME="$trial/cases"
 else
     return 1
