@@ -961,6 +961,15 @@ def cli(argv):
             status = subprocess.run(child, stdin=event, cwd=manifest["cwd"]).returncode
         except OSError:
             raise ReplayError("Could not start the replay command. Check that the command and its working directory still exist.") from None
+    if sys.stdout.isatty() and sys.stderr.isatty():
+        label = "Original" if args.original else "Replacement"
+        outcome = "failed" if status else "succeeded"
+        detail = f"signal {signal.Signals(-status).name}" if status < 0 else f"exit {status}"
+        try:
+            print(f"{label} replay {outcome} ({detail}).", file=sys.stderr, flush=True)
+        except OSError:
+            # A terminal disconnected after the child ran. Keep its status.
+            pass
     return mirror_status(status)
 
 
