@@ -111,9 +111,11 @@ PY
 shasum -a 256 "$case_dir/event.json" > "$trial/event-before.sha256"
 original_status=0
 hooks replay --original || original_status=$?
+printf 'Original replay exit: %s\n' "$original_status"
 test "$original_status" -eq 1
 hooks replay -- python3 fixed.py > "$trial/fixed-output.json"
 fixed_status=$?
+printf 'Corrected replay exit: %s\n' "$fixed_status"
 test "$fixed_status" -eq 0
 python3 - "$trial/fixed-output.json" <<'PY'
 import json, pathlib, sys
