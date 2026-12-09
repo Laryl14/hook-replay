@@ -42,6 +42,10 @@ The [public Droid hooks documentation](https://docs.factory.com/harness/hooks) d
 
 `*`, omitted and empty matchers match broadly. The docs also describe exact-name lists separated by `|` or `,` and JavaScript regex matchers. The helper counts commands in lists and broad matches, refuses unclassified regexes, and only arms a single command under literal `Read`. JSONC, ambiguous input, unsafe config metadata and configs that change after consent are refused without replacing the config.
 
+## Known limitations
+
+If the helper can’t acquire the project lock in time, the original hook still runs and capture stays armed, so a later read may be saved.
+
 ## Rehearse capture and offline replay
 
 Use a new copy outside the Git checkout so Droid loads `.factory/hooks.json` in the **Project** scope. From the repository root in the helper terminal:
