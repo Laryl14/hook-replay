@@ -5,13 +5,13 @@
       "hooks": [
         {
           "type": "command",
-          "command": "python3 \"$FACTORY_PROJECT_DIR/handler.py\"",
+          "command": "python3 handler.py",
           "timeout": 10,
           "onFailure": "continue"
         },
         {
           "type": "command",
-          "command": "python3 \"$FACTORY_PROJECT_DIR/fixed.py\"",
+          "command": "python3 fixed.py",
           "timeout": 10,
           "onFailure": "continue"
         }
