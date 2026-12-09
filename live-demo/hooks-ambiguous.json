@@ -1,0 +1,21 @@
+{
+  "PostToolUse": [
+    {
+      "matcher": "Read",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 \"$FACTORY_PROJECT_DIR/handler.py\"",
+          "timeout": 10,
+          "onFailure": "continue"
+        },
+        {
+          "type": "command",
+          "command": "python3 \"$FACTORY_PROJECT_DIR/fixed.py\"",
+          "timeout": 10,
+          "onFailure": "continue"
+        }
+      ]
+    }
+  ]
+}
