@@ -25,6 +25,17 @@ CAPTURE_LIMIT = 8 * 1024 * 1024
 CASE_NAME = re.compile(r"case-[0-9a-f]{12}")
 VERSION = re.compile(r"(?:v)?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?")
 READ_TYPES = {"str", "dict", "list", "int", "float", "bool", "NoneType", "missing"}
+CAPTURE_STATES = (
+    "prepared", "waiting", "claimed", "input_saved", "complete", "cancelled", "incomplete", "failed",
+)
+RESTORE_STATES = ("not_needed", "pending", "restored", "needs_recovery")
+REASONS = {
+    "arm_interrupted": "installation interrupted",
+    "dispatch_interrupted": "dispatch interrupted; no complete result",
+    "event_write_failed": "could not save input",
+    "input_read_failed": "could not read the full input",
+    "input_too_large": "input exceeds the capture limit",
+}
 
 
 class ReplayError(ValueError):
@@ -397,9 +408,18 @@ def read_manifest(case):
     if not CASE_NAME.fullmatch(case.name) or not store_directory(case):
         raise ReplayError("unknown case")
     doc = json_object(private_read(case / "case.json"))
-    if (doc.get("schema_version") != 1 or doc.get("name") != case.name
+    mode, gid, reason = doc.get("mode"), doc.get("gid"), doc.get("reason")
+    if (type(doc.get("schema_version")) is not int or doc["schema_version"] != 1
+            or doc.get("name") != case.name
             or doc.get("marker") != case.name.removeprefix("case-")
-            or not isinstance(doc.get("project"), str)):
+            or doc.get("capture") not in CAPTURE_STATES or doc.get("restore") not in RESTORE_STATES
+            or type(mode) is not int or not 0 <= mode <= 0o777
+            or type(gid) is not int or gid < 0
+            or (reason is not None and reason not in tuple(REASONS))
+            or not isinstance(doc.get("droid_version"), dict)
+            or any(not isinstance(doc.get(key), str) or "\0" in doc[key]
+                   for key in ("project", "cwd", "command"))
+            or not Path(doc["cwd"]).is_absolute()):
         raise ReplayError("unsupported case manifest")
     project = Path(doc["project"])
     if not project.is_absolute() or ".." in project.parts or case.parent.name != project_id(project):
@@ -746,15 +766,6 @@ def cancel_case(case, manifest):
     if phase == "waiting":
         save_manifest(case, manifest, capture="cancelled")
         restore_case(case, manifest)
-
-
-REASONS = {
-    "arm_interrupted": "installation interrupted",
-    "dispatch_interrupted": "dispatch interrupted; no complete result",
-    "event_write_failed": "could not save input",
-    "input_read_failed": "could not read the full input",
-    "input_too_large": "input exceeds the capture limit",
-}
 
 
 def print_status(case, manifest):
