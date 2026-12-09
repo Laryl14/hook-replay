@@ -1,0 +1,1 @@
+inventory=FIRST_REPLAY_DUMMY
