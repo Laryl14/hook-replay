@@ -95,7 +95,7 @@ def test_two_consent_processes_never_install_two_cases(project):
         project.start(first)
         output, error = second.communicate(b"Y\n", timeout=5)
         assert second.returncode == 0 and not error
-        assert b"already outstanding" in output
+        assert b"Finish or cancel this case before starting another." in output
         assert project.case().name.encode() in output
         assert project.run("cancel").returncode == 0
         first.communicate(timeout=5)

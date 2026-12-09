@@ -64,7 +64,8 @@ print(json.dumps({"inventory": value}))
         "invocations": 1, "exit_status": 1, "read_response_type": "str",
     }
     status = project.run("status")
-    assert status.returncode == 0 and b"Capture: complete" in status.stdout
+    assert status.returncode == 0
+    assert b"Saved input from one hook run.\nOriginal project hook configuration restored on disk.\n" in status.stdout
     for value in (first, "COMMAND_CANARY", "PATH_CANARY", "CWD_CANARY", "PRIVATE_STDOUT",
                   "PRIVATE_STDERR", digest, str(project.version_path), str(case), sys.executable):
         assert value.encode() not in status.stdout + status.stderr + report.stdout + report.stderr

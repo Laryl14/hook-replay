@@ -19,7 +19,7 @@ from conftest import group, read_until
     ([group("/bin/cat", matcher="Read|")], b"not a literal Read"),
     ([group("/bin/cat", matcher="*")], b"not a literal Read"),
     ([group("/bin/cat"), group("/bin/true", matcher="^Execute$")], b"unclassified matcher"),
-    ([group(": hr-abcd; exec something")], b"already wrapped"),
+    ([group(": hr-abcd; exec something")], b"already set up to save input"),
 ])
 def test_selection_refusals(project, groups, reason):
     project.write({"PostToolUse": groups})
@@ -73,7 +73,7 @@ def test_unrelated_overlay_does_not_prevent_selection(project):
     user.mkdir()
     (user / "hooks.json").write_text(json.dumps({"PostToolUse": [group("/bin/cat", matcher="Execute|Edit")]}))
     with project.running_capture() as process:
-        assert b"After Droid reads a file" in project.start(process)
+        assert b"Runs after: Droid reads a file" in project.start(process)
         assert project.run("cancel").returncode == 0
         assert process.communicate(timeout=5)[1] == b""
     project.restored()
@@ -85,7 +85,7 @@ def test_edit_between_inspection_and_consent_is_not_overwritten(project):
         project.write({"PostToolUse": [group("/bin/false")]})
         stdout, stderr = process.communicate(b"\n", timeout=5)
         assert process.returncode == 1 and b"changed after inspection" in stderr
-        assert b"Installed on disk" not in stdout
+        assert b"Project hook configuration updated." not in stdout
     assert project.case_paths() == []
     project.restored()
 
@@ -100,12 +100,16 @@ def test_confirmation_changes_only_selected_command_bytes(project, consent):
     project.write(raw)
     with project.running_capture() as process:
         output = project.start(process, consent)
-        assert b"After Droid reads a file (PostToolUse/Read)" in output
-        assert b"Capture the next run of this hook? [Y/n]" in output
-        assert b"Installed on disk." in output and b"Effective" in output
+        assert output.startswith(
+            b"Runs after: Droid reads a file\nCommand: printf 'droid\\n';\\n/bin/cat # \\x1b\n"
+            b"Event: PostToolUse/Read\nCapture the next run of this hook? [Y/n]"
+        )
         assert b"\\x1b" in output and b"\x1b" not in output
         name = re.search(rb"Case: (case-[0-9a-f]{12})", output)[1].decode()
-        marker = re.search(rb"Marker: (hr-[0-9a-f]{12})", output)[1].decode()
+        marker = re.search(
+            rb"Project hook configuration updated\.\nBefore the next read, open /hooks .+ Effective "
+            rb"and look for (hr-[0-9a-f]{12})\.", output
+        )[1].decode()
         assert project.case().name == name
         wrapped = project.wrapper()
         assert wrapped.startswith(f": {marker}; exec '") and "' -I '" in wrapped

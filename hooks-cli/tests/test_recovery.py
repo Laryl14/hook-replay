@@ -33,10 +33,11 @@ def test_cancel_wins_before_claim(project):
         project.start(foreground)
         wrapped = project.wrapper()
         refused = project.run("delete", project.case().name)
-        assert refused.returncode == 1 and b"outstanding case" in refused.stderr
+        assert refused.returncode == 1 and b"Cannot delete this case yet." in refused.stderr
         cancelled = project.run("cancel")
         assert cancelled.returncode == 0
-        assert b"Capture: cancelled" in cancelled.stdout and b"Restore: restored" in cancelled.stdout
+        assert b"Cancelled before saving any hook input." in cancelled.stdout
+        assert b"Original project hook configuration restored on disk." in cancelled.stdout
         foreground.communicate(timeout=5)
     forwarded = project.dispatch(wrapped, event())
     assert (forwarded.returncode, forwarded.stdout, forwarded.stderr) == (0, event(), b"")
@@ -53,7 +54,7 @@ def test_claim_wins_before_cancel(project):
             try:
                 until(lambda: project.manifest()["capture"] == "claimed")
                 cancelled = project.run("cancel")
-                assert cancelled.returncode == 1 and b"already claimed" in cancelled.stderr
+                assert cancelled.returncode == 1 and b"It is too late to cancel." in cancelled.stderr
                 assert wrapper.communicate(event(), timeout=5) == (event(), b"")
             finally:
                 if wrapper.poll() is None:
@@ -70,7 +71,8 @@ def test_ctrl_c_cancels_foreground_and_restores(project):
         foreground.send_signal(signal.SIGINT)
         output, error = foreground.communicate(timeout=5)
         assert foreground.returncode == 130 and not error
-        assert b"Capture: cancelled" in output and b"Restore: restored" in output
+        assert b"Cancelled before saving any hook input." in output
+        assert b"Original project hook configuration restored on disk." in output
     assert not (project.case() / "event.json").exists()
     project.restored()
 
@@ -96,7 +98,9 @@ def test_restore_keeps_external_changes(project, edit):
         foreground.communicate(timeout=5)
         assert foreground.returncode == 1
     result = project.run("status")
-    assert b"Capture: complete" in result.stdout and b"Restore: needs_recovery" in result.stdout
+    assert b"Saved input from one hook run.\n" in result.stdout
+    assert b"Could not restore the original project hook configuration automatically.\n" in result.stdout
+    assert f"Review the project hook configuration, then run `hooks recover {project.case().name}`.".encode() in result.stdout
     assert project.run("report").returncode == 0
     assert project.run("recover").returncode == 1
     assert project.run("delete", project.case().name).returncode == 1
@@ -115,7 +119,7 @@ def test_restore_keeps_external_changes(project, edit):
     project.config.write_bytes(project.original)
     project.config.chmod(0o640)
     result = project.run("recover")
-    assert result.returncode == 0 and b"Restore: restored" in result.stdout
+    assert result.returncode == 0 and b"Original project hook configuration restored on disk." in result.stdout
     project.restored()
 
 
@@ -156,8 +160,8 @@ def test_arm_crash_journal_recovers_without_rearm(local, monkeypatch, point):
         assert local.manifest()["capture"] == "failed"
         assert local.wrapper().startswith(": hr-")
     result = local.run("status" if point == "after_replace" else "recover")
-    assert result.returncode == 0 and b"Capture: failed" in result.stdout
-    assert b"Restore: restored" in result.stdout
+    assert result.returncode == 0 and b"Could not get ready to save hook input." in result.stdout
+    assert b"Original project hook configuration restored on disk." in result.stdout
     local.restored()
     assert not (local.case() / "event.json").exists()
     assert not (local.case() / "result.json").exists()
@@ -185,7 +189,7 @@ def test_restore_crash_journal_is_idempotent(local, monkeypatch, point):
         assert local.wrapper().startswith(": hr-")
     for _ in range(2):
         result = local.run("recover")
-        assert result.returncode == 0 and b"Restore: restored" in result.stdout
+        assert result.returncode == 0 and b"Original project hook configuration restored on disk." in result.stdout
     local.restored()
 
 
@@ -211,7 +215,7 @@ pathlib.Path("exited").touch()
                 wrapper.stdin.close()
                 until(lambda: (project.path / "audit").exists())
                 assert project.manifest()["capture"] == "input_saved"
-                assert b"Capture: input_saved" in project.run("status").stdout
+                assert b"Saved input from one hook run. Waiting for the hook result." in project.run("status").stdout
                 wrapper.kill()
                 assert wrapper.wait(timeout=5) == -signal.SIGKILL
                 assert project.run("recover").returncode == 0
@@ -251,7 +255,7 @@ sys.exit(hr.main())
     result = subprocess.run([sys.executable, "-I", "-c", code, "_dispatch", str(case), command],
                             input=event(), capture_output=True, cwd=local.path, env=local.env, timeout=5)
     assert (result.returncode, result.stdout, result.stderr) == (7, event(), b"real stderr\n")
-    assert b"Capture: incomplete" in local.run("status").stdout
+    assert b"The case is incomplete and cannot be replayed." in local.run("status").stdout
     assert not (case / "result.json").exists()
     assert (case / "event.json").exists() == (name == "result.json")
     assert local.run("report").returncode == 1
@@ -267,7 +271,7 @@ def test_config_write_error_recovers_without_arming(local, monkeypatch):
         return write(path, *args, **kwargs)
 
     monkeypatch.setattr(hr, "write_exclusive", fail_config)
-    with pytest.raises(hr.ReplayError, match="could not install"):
+    with pytest.raises(hr.ReplayError, match="Could not update the project hook configuration"):
         arm_local(local)
     assert local.manifest()["capture"] == "failed"
     assert local.manifest()["restore"] == "restored"

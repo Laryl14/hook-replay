@@ -25,7 +25,7 @@ def test_clean_install_entrypoint_and_wrapper_with_empty_environment(project, tm
     project.cli = ["hooks"]
     elsewhere = subprocess.run(["hooks", "--help"], cwd=project.home, env=project.env,
                                capture_output=True, timeout=5, check=True)
-    assert b"capture the next eligible" in elsewhere.stdout
+    assert b"save the input from the next matching hook run" in elsewhere.stdout
     with project.running_capture() as foreground:
         project.start(foreground)
         command = project.wrapper()

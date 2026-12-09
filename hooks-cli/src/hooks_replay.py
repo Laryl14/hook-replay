@@ -30,11 +30,27 @@ CAPTURE_STATES = (
 )
 RESTORE_STATES = ("not_needed", "pending", "restored", "needs_recovery")
 REASONS = {
-    "arm_interrupted": "installation interrupted",
-    "dispatch_interrupted": "dispatch interrupted; no complete result",
-    "event_write_failed": "could not save input",
-    "input_read_failed": "could not read the full input",
-    "input_too_large": "input exceeds the capture limit",
+    "arm_interrupted": "The project hook configuration update was interrupted.",
+    "dispatch_interrupted": "The hook run was interrupted or its result could not be recorded.",
+    "event_write_failed": "Could not save the hook input.",
+    "input_read_failed": "Could not read all of the hook input.",
+    "input_too_large": "Hook input exceeded the 8 MiB capture limit.",
+}
+CAPTURE_MESSAGES = {
+    "prepared": "Preparing to save input from the next file read.",
+    "waiting": "Waiting for the next file read. Continue working in Droid.",
+    "claimed": "A hook run started. Waiting for its input.",
+    "input_saved": "Saved input from one hook run. Waiting for the hook result.",
+    "complete": "Saved input from one hook run.",
+    "cancelled": "Cancelled before saving any hook input.",
+    "incomplete": "The case is incomplete and cannot be replayed.",
+    "failed": "Could not get ready to save hook input.",
+}
+RESTORE_MESSAGES = {
+    "not_needed": "No project hook configuration changes to restore.",
+    "pending": "Original project hook configuration has not been restored yet.",
+    "restored": "Original project hook configuration restored on disk.",
+    "needs_recovery": "Could not restore the original project hook configuration automatically.",
 }
 
 
@@ -232,7 +248,7 @@ def inspect_selection(project, config):
         if kind != "exact":
             raise selection_error("the only match is not a literal Read matcher")
         if re.search(r"(?:^:\s*hr-[0-9a-f]+;|(?:^|\s)_dispatch(?:\s|$))", command):
-            raise selection_error("the command is already wrapped")
+            raise selection_error("this hook is already set up to save input")
         check_overlays(project, config)
     except (OSError, subprocess.SubprocessError):
         raise selection_error("the config or a known overlay is missing, unreadable, or unsafe") from None
@@ -607,7 +623,7 @@ def arm(root, project, selection, version):
         raise
     except (OSError, ReplayError, subprocess.SubprocessError):
         recover_arm_error(case)
-        raise ReplayError("could not install the capture; run hooks recover if a case remains") from None
+        raise ReplayError("Could not update the project hook configuration. Run `hooks recover` if a case remains.") from None
     return case, manifest
 
 
@@ -762,20 +778,27 @@ def dispatch(case, original):
 def cancel_case(case, manifest):
     phase = manifest["capture"]
     if phase in {"claimed", "input_saved", "complete", "incomplete"}:
-        raise ReplayError("Capture already claimed; cannot cancel.")
+        raise ReplayError("A hook run already started for this case. It is too late to cancel.")
     if phase == "waiting":
         save_manifest(case, manifest, capture="cancelled")
         restore_case(case, manifest)
 
 
-def print_status(case, manifest):
-    print(f"Case: {case.name}", flush=True)
-    print(f"Capture: {manifest['capture']}", flush=True)
-    print(f"Restore: {manifest['restore']}", flush=True)
-    if reason := REASONS.get(manifest.get("reason")):
-        print(f"Note: {reason}", flush=True)
-    if manifest["restore"] == "needs_recovery":
-        print("Needs recovery. The config was left untouched; the snapshots were kept.", flush=True)
+def print_status(case, manifest, previous=None):
+    if previous is None:
+        print(f"Case: {case.name}", flush=True)
+    capture, restore = manifest["capture"], manifest["restore"]
+    if previous is None or capture != previous[0]:
+        print(CAPTURE_MESSAGES[capture], flush=True)
+        if reason := REASONS.get(manifest.get("reason")):
+            print(reason, flush=True)
+    # Repeat the restore outcome when progress reaches a terminal capture
+    # state so the final two outcomes can be read together.
+    if previous is None or restore != previous[1] or capture in {"complete", "cancelled", "incomplete", "failed"}:
+        print(RESTORE_MESSAGES[restore], flush=True)
+        if restore == "needs_recovery":
+            print(f"Review the project hook configuration, then run `hooks recover {case.name}`.",
+                  flush=True)
 
 
 def await_capture(root, case):
@@ -787,9 +810,7 @@ def await_capture(root, case):
                 recover_case(case, manifest)
             current = manifest["capture"], manifest["restore"]
             if current != previous:
-                if current[0] == "input_saved":
-                    print("Input saved; result pending.", flush=True)
-                print_status(case, manifest)
+                print_status(case, manifest, previous)
                 previous = current
             if current[0] not in {"waiting", "claimed", "input_saved"}:
                 return int(current[0] not in {"complete", "cancelled"} or current[1] == "needs_recovery")
@@ -804,12 +825,12 @@ def await_capture(root, case):
 
 def capture(root, project, cases):
     if active := outstanding(cases):
-        print("A capture is already outstanding.")
+        print("Finish or cancel this case before starting another.")
         print_status(*active)
         return 0
     selection = inspect_selection(project, config_for(project))
     shown = "".join(c if c.isprintable() else repr(c)[1:-1] for c in selection.command)
-    print(f"After Droid reads a file ({SELECTOR})\nCommand: {shown}", flush=True)
+    print(f"Runs after: Droid reads a file\nCommand: {shown}\nEvent: {SELECTOR}", flush=True)
     try:
         consent = input("Capture the next run of this hook? [Y/n] ")
     except EOFError:
@@ -821,14 +842,14 @@ def capture(root, project, cases):
     store_directory(root, create=True, private_levels=2)
     with lock(root / ".lock"):
         if active := outstanding(recover_all(root)):
-            print("A capture is already outstanding.")
+            print("Finish or cancel this case before starting another.")
             print_status(*active)
             return 0
         case, manifest = arm(root, project, selection, version)
-    print(f"Case: {case.name}\nInstalled on disk.\nMarker: hr-{manifest['marker']}", flush=True)
-    print("First confirm this case in /hooks → Effective. Cancel if the marker is missing or duplicated.",
-          flush=True)
-    print("Waiting for the next file read. Continue working in Droid.", flush=True)
+    print(f"Case: {case.name}\nProject hook configuration updated.", flush=True)
+    print(f"Before the next read, open /hooks → Effective and look for hr-{manifest['marker']}.", flush=True)
+    print("If the marker is missing or there is a duplicate row, press Ctrl+C here to cancel.", flush=True)
+    print(CAPTURE_MESSAGES["waiting"], flush=True)
     return await_capture(root, case)
 
 
@@ -836,15 +857,16 @@ def lookup_case(cases, name):
     if name is None:
         if len(cases) == 1:
             return next(iter(cases.values()))
-        raise ReplayError("no cases for this project" if not cases else "multiple cases; specify a case name")
+        raise ReplayError("No cases for this project. Run `hooks capture` to start one." if not cases
+                          else "This project has multiple cases. Specify a case name.")
     if name not in cases:
-        raise ReplayError("unknown case")
+        raise ReplayError("Case not found in this project. Check the case name and working directory.")
     return cases[name]
 
 
 def require_complete(case, manifest):
     if manifest["capture"] != "complete":
-        raise ReplayError("case has no complete capture and live result")
+        raise ReplayError(f"This case is not ready to report or replay. Run `hooks status {case.name}`.")
     return json_object(private_read(case / "result.json"))
 
 
@@ -872,7 +894,7 @@ def report(result, provenance):
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("capture", help="capture the next eligible hook invocation")
+    commands.add_parser("capture", help="save the input from the next matching hook run")
     for name in ("status", "cancel", "recover", "report", "delete", "replay"):
         sub = commands.add_parser(name)
         sub.add_argument("case", nargs=None if name == "delete" else "?")
@@ -901,7 +923,7 @@ def cli(argv):
                 cases = recover_all(root)
         return capture(root, project, cases)
     if not store_directory(root, private_levels=2):
-        raise ReplayError("no cases for this project")
+        raise ReplayError("No cases for this project. Run `hooks capture` to start one.")
     with lock(root / ".lock"):
         case, manifest = lookup_case(recover_all(root), args.case)
         if args.action in {"status", "recover", "cancel"}:
@@ -911,10 +933,10 @@ def cli(argv):
             return int(args.action != "status" and manifest["restore"] == "needs_recovery")
         if args.action == "delete":
             if outstanding({case.name: (case, manifest)}):
-                raise ReplayError("cannot delete an outstanding case; cancel or resolve recovery first")
+                raise ReplayError(f"Cannot delete this case yet. Run `hooks status {case.name}` for next steps.")
             shutil.rmtree(case)
             sync_directory(root)
-            print(f"Deleted {case.name}.")
+            print(f"Deleted case {case.name}.")
             return 0
         result = require_complete(case, manifest)
         event_file = private_fd(case / "event.json", os.O_RDONLY)
@@ -926,7 +948,7 @@ def cli(argv):
         try:
             status = subprocess.run(child, stdin=event, cwd=manifest["cwd"]).returncode
         except OSError:
-            raise ReplayError("could not start the replay command in the recorded working directory") from None
+            raise ReplayError("Could not start the replay command. Check that the command and its working directory still exist.") from None
     return mirror_status(status)
 
 
@@ -950,7 +972,8 @@ def main(argv=None):
         print(f"hooks: {error}", file=sys.stderr)
         return 1
     except (OSError, subprocess.SubprocessError):
-        print("hooks: local filesystem or process operation failed; check hooks recover", file=sys.stderr)
+        print("hooks: A local file or command operation failed. Run `hooks recover` if a case remains.",
+              file=sys.stderr)
         return 1
 
 
