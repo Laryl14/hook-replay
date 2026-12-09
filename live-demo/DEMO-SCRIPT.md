@@ -43,9 +43,9 @@ If the hook result is still pending when the first line appears, that line reads
 
 ## 3. Share the report and replay the same input
 
-**Helper:** Run `hooks report`. Point to the six fields: event, tool, Droid version, `invocations`, exit status and Read result type. The report attributes the version to the helper's `droid --version`, not the running session. No file contents, commands, or local paths are in the report.
+**Helper:** With Droid idle, follow steps 5 and 6 of the rehearsal guide in order. Step 5 checks the capture, runs `hooks report`, and sets `case_dir` for step 6. Point to the report's six fields: event, tool, Droid version, `invocations`, exit status and Read result type. The report attributes the version to the helper's `droid --version`, not the running session. No file contents, commands, or local paths are in the report.
 
-Leave **Droid** idle. In **Helper**, follow step 6 of the rehearsal guide. Show the original replay's TypeError and exit 1, then the corrected replay's exit 0. After the check against `first.txt`, show the printed `fixed-output.json` with `FIRST_REPLAY_DUMMY`, not the value from the second fixture.
+In step 6, show the original replay's TypeError and exit 1, then the corrected replay's exit 0. After the check against `first.txt`, show the printed `fixed-output.json` with `FIRST_REPLAY_DUMMY`, not the value from the second fixture.
 
 **Say:** “Same input, different command. We reproduced the failure and verified the fix without another Droid turn.”
 
