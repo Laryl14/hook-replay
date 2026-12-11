@@ -1,33 +1,22 @@
-Hooks Replay saves the input from one Droid hook run so you can reproduce a failure and test a fix locally.
+# Hooks Replay
 
-## Try it
+Reproduce a Droid hook failure with the exact input the hook received. Hooks Replay saves the next run of one project `PostToolUse/Read` command. After capture, run the original command and your fix on the same input without starting another Droid turn.
 
-[Install `hooks`](hooks-cli/README.md#install). From the repository root in **Helper**, set up the disposable project:
+## Get started
 
-```sh
-source live-demo/setup.sh
-```
+| I want to… | Start here |
+| --- | --- |
+| See a failure and test a fix | [Try the quickstart](docs/quickstart.md) in a disposable project. No separate install step. |
+| Debug a hook in my project | [Install `hooks`](hooks-cli/README.md#install), then [capture and replay a hook](docs/capture-and-replay.md). |
+| Look up a command or output field | [CLI reference](docs/cli-reference.md). |
+| Cancel a capture or fix a restore conflict | [Troubleshoot a case](docs/troubleshooting.md). |
 
-Copy the printed prompt and use the printed launch command in **Droid**. In **Helper**, start capture:
+Hooks Replay runs on macOS with Python 3.11 or later. It temporarily edits the project's `.factory/hooks.json`. Check `/hooks` → **Effective** in Droid before triggering a capture and again after the original configuration is restored. A capture is project-wide, not tied to one Droid session.
 
-```sh
-hooks capture
-```
+The saved input can contain file contents. Keep the case local and review `hooks report` before sharing it.
 
-In Droid, open `/hooks`, press Tab until **Effective**, and check the marker. Press Esc to close, then send the prompt. Once the Helper shell prompt returns, report the capture and replay it against both commands:
+## Demo and project history
 
-```sh
-hooks report
-hooks replay --original
-hooks replay -- python3 fixed.py
-```
-
-The original replay fails; the replacement shows the first file's inventory value. See the [two-terminal rehearsal](hooks-cli/README.md#rehearse-capture-and-offline-replay) for details and verification.
-
-## What's in this repo
-
-- [`hooks-cli/`](hooks-cli/) — the working CLI, tests, and [install and rehearsal guide](hooks-cli/README.md).
-- [`live-demo/`](live-demo/) — a deliberately failing hook, a fix, and fixtures for the demo.
-- [`arm-restore-demo/`](arm-restore-demo/) — the earlier prototype, kept for reference.
-
-See the [live evidence](evidence/v1/EVIDENCE.md) for what was verified with Droid.
+- [Present the demo](live-demo/DEMO-SCRIPT.md) or [verify the demo results](docs/verify-demo.md).
+- [Read the v1 live evidence](evidence/v1/EVIDENCE.md) and [automated results](hooks-cli/AUTOMATED-RESULTS.md) for the specific builds tested.
+- Follow the [runtime proposal](hooks-replay-design-sections.md), [standalone design](hooks-replay-v1-standalone-design.md), and [implementation handoff](specification.md) to see how the design changed. The [earlier prototype](arm-restore-demo/DEMO.md) uses different commands from today's CLI.

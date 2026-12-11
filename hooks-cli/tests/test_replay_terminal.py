@@ -1,48 +1,24 @@
-from contextlib import ExitStack
-import os
-import pty
 import shlex
 import signal
-import subprocess
 import sys
-import tty
 
 import pytest
 
-from conftest import event, group
+from conftest import event, group, run_with_terminals
 
 
-def read_terminal(fd):
-    output = bytearray()
-    while True:
-        try:
-            block = os.read(fd, 4096)
-        except BlockingIOError:
-            break
-        if not block:
-            break
-        output.extend(block)
-    return bytes(output)
+def test_replay_help_describes_both_forms_without_a_case(project):
+    result = project.run("replay", "--help")
 
-
-def replay(project, arguments, terminal_stdout, terminal_stderr):
-    with ExitStack() as stack:
-        streams = []
-        for terminal in (terminal_stdout, terminal_stderr):
-            streams.append(pty.openpty() if terminal else None)
-            if terminal:
-                master, slave = streams[-1]
-                stack.callback(os.close, master)
-                stack.callback(os.close, slave)
-                os.set_blocking(master, False)
-                tty.setraw(slave)  # Compare exact bytes without terminal newline mapping.
-        with subprocess.Popen(project.cli + arguments, cwd=project.path, env=project.env,
-                              stdout=streams[0][1] if streams[0] else subprocess.PIPE,
-                              stderr=streams[1][1] if streams[1] else subprocess.PIPE) as proc:
-            out = proc.communicate(timeout=5)
-            # macOS may discard unread output when the last slave closes.
-            return proc.returncode, *(read_terminal(pair[0]) if pair else data
-                                      for pair, data in zip(streams, out, strict=True))
+    assert result.returncode == 0
+    assert result.stderr == b""
+    help_text = " ".join(result.stdout.decode().split())
+    assert "replay [case] --original" in help_text
+    assert "replay [case] -- <program> [args...]" in help_text
+    assert "omit only if the project has exactly one case" in help_text
+    assert "Everything after -- is passed as the replacement program and its arguments" in help_text
+    assert "hooks replay --original" in help_text
+    assert "hooks replay case-0123456789ab -- python3 fixed.py" in help_text
 
 
 @pytest.mark.parametrize("original", [True, False], ids=["original", "replacement"])
@@ -50,13 +26,14 @@ def replay(project, arguments, terminal_stdout, terminal_stderr):
 @pytest.mark.parametrize("terminal_stdout, terminal_stderr", [
     (True, True), (True, False), (False, True), (False, False),
 ], ids=["interactive", "stderr-redirected", "stdout-redirected", "both-redirected"])
-def test_replay_result_line(project, original, result, terminal_stdout, terminal_stderr):
+def test_replay_presentation_preserves_child_streams(project, original, result, terminal_stdout, terminal_stderr):
+    project.env["TERM"] = "xterm-256color"
     program = [
         sys.executable, "-I", "-c",
         "import os, signal, sys\n"
         "sys.stdout.buffer.write(sys.stdin.buffer.read())\n"
         "sys.stdout.flush()\n"
-        "sys.stderr.write('handler stderr\\n')\n"
+        "sys.stderr.write('handler stderr')\n"
         "sys.stderr.flush()\n"
         + {"success": "sys.exit(0)", "nonzero": "sys.exit(7)",
            "signal": "os.kill(os.getpid(), signal.SIGTERM)", "launch-failure": "sys.exit(0)"}[result],
@@ -78,24 +55,28 @@ def test_replay_result_line(project, original, result, terminal_stdout, terminal
         else:
             program = [str(cwd / "not-an-executable")]
     args = ["replay", "--original"] if original else ["replay", "--", *program]
-    status, stdout, stderr = replay(project, args, terminal_stdout, terminal_stderr)
+    status, stdout, stderr = run_with_terminals(project, args, terminal_stdout, terminal_stderr)
+    interactive = terminal_stdout and terminal_stderr
+    label = "Original" if original else "Replacement"
+    start = f"\x1b[1;36m{label} replay: using saved input offline.\x1b[0m\n".encode() if interactive else b""
 
     if result == "launch-failure":
         assert status == 1 and stdout == b""
-        assert stderr == (
-            b"hooks: Could not start the replay command. "
-            b"Check that the command and its working directory still exist.\n"
-        )
+        error = (b"hooks: Could not start the replay command. "
+                 b"Check that the command and its working directory still exist.")
+        if terminal_stderr:
+            error = b"\x1b[31m" + error + b"\x1b[0m"
+        assert stderr == start + error + b"\n"
     else:
         expected_status, detail = {
             "success": (0, "succeeded (exit 0)."),
             "nonzero": (7, "failed (exit 7)."),
             "signal": (-signal.SIGTERM, "failed (signal SIGTERM)."),
         }[result]
-        expected_stderr = b"handler stderr\n"
-        if terminal_stdout and terminal_stderr:
-            label = "Original" if original else "Replacement"
-            expected_stderr += f"{label} replay {detail}\n".encode()
+        expected_stderr = start + b"handler stderr"
+        if interactive:
+            color = 31 if expected_status else 32
+            expected_stderr += f"\n\x1b[{color}m{label} replay {detail}\x1b[0m\n".encode()
         assert status == expected_status
         assert stdout == raw
         assert stderr == expected_stderr

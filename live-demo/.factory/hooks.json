@@ -8,6 +8,12 @@
           "command": "python3 handler.py",
           "timeout": 10,
           "onFailure": "continue"
+        },
+        {
+          "type": "command",
+          "command": "python3 quiet.py",
+          "timeout": 10,
+          "onFailure": "continue"
         }
       ]
     }

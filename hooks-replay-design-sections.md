@@ -1,12 +1,16 @@
+# Original design proposal: capture inside Droid
+
+**Historical proposal.** This design would have added capture to Droid's hook runner. It wasn't implemented. The [standalone redesign](hooks-replay-v1-standalone-design.md) describes the approach that became the `hooks` CLI. For current usage, see [Capture and replay a hook](docs/capture-and-replay.md).
+
 ## 1. Scope and constraints
 
-The introduction and acceptance criteria above are normative. R1–R8 below refer to those criteria in their existing order. The supported unit is one enabled, editable project-level command hook that can run for `PostToolUse/Read`, in one running local Droid session for that project. Eligibility uses the same effective settings and match rules as execution. Count every project command that would match Read, including a broader matcher; only proceed if there is exactly one and it is editable. Do not arm an org, user, plugin, read-only, or disabled hook. If the session or hook cannot be identified uniquely, explain why and do not arm.
+The proposal targets one enabled, editable project `PostToolUse/Read` command in one running local Droid session. It would use the same settings and matcher rules as Droid execution. Broader matchers would count toward eligibility. Capture could proceed only with one eligible command and one identifiable session. Organization, user, plugin, read-only, and disabled hooks would be ineligible. R1–R8 refer to the original acceptance criteria, summarized in [Verification](#7-verification).
 
 The reference environment is macOS with Droid 1.27.0 and Python 3.13.3 for the fixture. The proposed path needs a compatible local Droid session and an owner-only capture store. Support cannot capture an invocation that already happened, prove downstream delivery, or recreate credentials or external state. Cross-platform support, other hook events, multi-hook capture, remote replay, automatic uploads, and a new `/hooks` action are out of scope. A replay can have side effects; use a trusted local handler and an isolated environment for anything that writes downstream.
 
 ## 2. Proposed design
 
-Add a local `hooks` helper for discovery, confirmation, status, reporting, and offline replay. For the supported version, arm a one-shot registration in the running Droid session, not a replacement command in the project file. The existing config resolver supplies the effective hook identity and revision. The existing hook runner claims the next eligible dispatch and gives a private case store the exact bytes it already passes to the original handler. The handler still runs through the normal runner, with its existing command, environment, timeout, streams, and failure policy. Consuming or cancelling the registration disarms capture. The project file never changes, which satisfies the original bytes and permissions check in R5 without a restore write.
+The proposed `hooks` helper would register a one-time capture in the running session without changing the project file. Droid's resolver would identify the hook and its settings revision. The runner would claim the next eligible dispatch and save the exact bytes it passes to the original command. The normal runner would still control environment, timeout, streams, and failure policy. Cancelling or claiming the registration would disarm it. Because the file would never change, R5's bytes and permissions check wouldn't require a restore write.
 
 ### Component boundaries
 
@@ -21,13 +25,13 @@ Helper terminal ↔ local capture control → claim once at the hook runner → 
 
 Private case → helper report or offline replay → explicitly chosen local handler
 
-### Current implementation and evidence
+### What the prototype verified
 
 `arm-restore-demo/hook_replay.py` is a Python probe, not the design above. It already has literal `PostToolUse/Read` selection, manual `list` and `arm` with a required case name, an atomic file swap with an original snapshot, a lock, stale-wrapper pass-through, and `cancel`, `status`, `report` and `replay`. It stores its private cases under the project's `.factory` directory. It does not have `hooks capture`, a confirmation prompt, resolver-backed selection, or a session-side activation receipt.
 
 The live probe saved only the first of two real Reads 199 ms apart. The second still hit the cached wrapper and reached the handler once without capture. The native row showed both staged failures and Droid finished the turn. The file bytes and mode were restored after capture and after pre-event cancel; a later Read ran the original command directly. The report and 0600 raw file were checked. For this design review, both original and corrected parsers were rerun offline on the same unchanged saved case: matching stdin digest and TypeError with exit 1, then the first fixture's inventory record with exit 0. The in-runner design and the new customer prompt are proposals, not results.
 
-## 3. End-to-end flow
+## 3. Proposed capture flow
 
 1. With Droid running, the customer types `hooks capture` in a separate terminal in the project. The helper asks the local session for its eligible hook. The reply includes the effective identity, revision and command for display. The helper shows “After Droid reads a file”, the command, `PostToolUse/Read` and “Capture the next run of this hook? [Y/n]”. N exits without a case or registration.
 2. Enter or Y submits the inspected identity and revision. The session revalidates them and creates a fresh private case with a generated name. An acknowledgement means the registration is installed in the same dispatcher that launches hooks. The helper shows the case name and “Waiting for the next file read. Continue working in Droid.” If the hook changed after inspection, reject instead of silently selecting another one. A nonmatching event does not claim the case.
@@ -35,7 +39,7 @@ The live probe saved only the first of two real Reads 199 ms apart. The second s
 4. The store publishes the case as complete only after the exact bytes and first handler outcome are recorded. The helper reports that capture is complete and disarmed. The customer can view the allowlisted summary and share it manually. The original project config remains intact throughout.
 5. Against the same case, the customer replays the original command to reproduce the TypeError, then supplies the corrected local command. Both receive the same bytes without calling Droid or Read. The corrected output must contain the known inventory value from the first fixture, not just exit successfully.
 
-## 4. Interfaces and data
+## 4. Proposed interfaces and data
 
 - **Customer CLI, proposed:** `hooks capture` does not take a selector or case name. A waiting capture can be cancelled with Ctrl+C or `hooks cancel <case>`. `hooks status <case>` distinguishes waiting, recording, complete, cancelled, and failed states. `hooks report <case>` requires a complete live result. `hooks replay <case> --original` uses the saved local shell command in its recorded working directory; `hooks replay <case> -- <program> <args>` runs the explicitly supplied correction. Replays use the current local environment, not captured credentials or untrusted values from the event. Only replay a locally created case and show the selected command before running it. An unknown, incomplete, or incompatible case produces a helper error without launching anything. For a launched replay, forward the handler's local output and exit status. `hooks delete <case>` removes terminal cases, not an in-flight one.
 - **Helper ↔ running session, proposed:** Versioned inspect, arm, status and cancel requests. Arm carries the approved project/session, hook identity and effective revision, plus an idempotency key. The reply returns a case name and authoritative state. Distinguish no session, unsupported/inactive hook, ambiguity, stale selection, already armed, and storage failure. Do not reuse case names or accept project paths from event JSON as authorities.
@@ -43,13 +47,13 @@ The live probe saved only the first of two real Reads 199 ms apart. The second s
 - **Local case:** Store a versioned manifest, lifecycle state, original command/context snapshot, immutable `event.json`, and bounded result metadata. Use a per-user non-synced directory outside the checkout, with 0700 directories and 0600 files from creation; refuse symlinked or unsafe locations. Keep only necessary runtime context, such as working directory. Do not collect the environment, credentials, stdout/stderr, or transcripts. Treat the saved command and stdin as sensitive even if they happen to contain embedded secrets. Completed cases persist for explicit local replay and can be deleted by their owner. Pending cases expire; incomplete cases must be distinguishable from complete ones.
 - **Shareable report:** An allowlist of hook event, tool, emitting Droid version, captured invocation count, live exit status, and the observed Read result type. Show a typed outcome instead of a false numeric exit when the handler did not exit normally. No event values, hash, command, local path, transcript, or raw output. Case data and original commands stay local by default, and export is a deliberate customer action.
 
-## 5. Failure handling and recovery
+## 5. Proposed failure handling and recovery
 
 ### State and invariants
 
 Inspection and decline are read-only. Once confirmed: `Arming → Armed → Claimed → Complete`. From `Armed`, cancel or expiration ends the registration without event or result files. An activation, storage, or session failure ends as failed or incomplete. “Claimed” consumes the registration immediately; it does not wait on disk or on the handler result. There is at most one saved event and one live result per case. Replaying never changes those files and never re-arms capture. The helper does not write project configuration, retry a live handler, or change its output and exit semantics.
 
-### Where operations overlap or fail
+### What happens when operations overlap or fail
 
 - **Change before activation:** Inspect does not lock other editors. On confirmation compare the effective hook identity and revision again. If they changed, ask the user to inspect and confirm anew. Once armed, a changed effective revision before claim invalidates the registration rather than capturing a different command. Never roll back an external edit.
 - **Uncertain or duplicate arm:** Prepare private storage before making a registration visible at dispatch. If preparation fails, report the error and leave nothing armed. If the IPC reply is lost after activation, use status or retry the same idempotency key to find the same case. Reject a second distinct arm while any case is arming, waiting, or recording. If an event arrives before the helper renders the acknowledgement, reconcile from the authoritative state rather than waiting for another event.
@@ -61,7 +65,7 @@ Inspection and decline are read-only. Once confirmed: `Arming → Armed → Clai
 
 The uncaptured path adds only an in-memory eligibility check. On a claim, reuse the runner's serialized buffer and put file I/O on one bounded writer; do not wait for disk before starting the handler or extend its timeout. Set the size limit from the measured maximum supported serialized Read, including JSON overhead. If the limit or storage budget is exceeded, fail capture explicitly and let the hook run; never truncate and label the sample complete. Show local status and value-free error codes for activation, claim, cancellation, expiry, write failure, or missing child outcome. Record timings locally for readiness and capture overhead, without payloads, arguments or paths. The native transcript remains the place to inspect the real hook failure.
 
-## 6. Key decisions and tradeoffs
+## 6. Why the proposal chose the runner
 
 - **Session-side registration vs. the tested file-swapping wrapper.** Register at the runner so the ready signal is tied to real dispatch, edits are never overwritten, and capture has no effect on other sessions using the same config. The wrapper is useful for rehearsal and does not require changing Droid, but reload is asynchronous and a crash or overlapping editor complicates restoration. The proposed choice needs a Droid runtime change and versioned local control.
 - **Capture stdin bytes vs. reconstructing from the native row.** The native row can diagnose the type mismatch but does not prove exactly what the handler received. Saving bytes supports both failing and corrected replays, but raw data can include source files and identifiers. Keep one local sample, bound the work, and report only approved metadata.
@@ -70,7 +74,7 @@ The uncaptured path adds only an in-memory eligibility check. On a claim, reuse 
 
 ## 7. Verification
 
-Verify the shipped CLI path, not just the prototype commands. Use harmless distinct first and second fixtures, a regular config file with known bytes and mode, and an independent handler audit of stdin and invocation count. Inspect the native hook rows as well as the helper's status.
+These were test requirements for the proposed runtime implementation, not pass results. Use two distinct fixtures, a regular config file with known bytes and mode, and an independent audit of stdin and invocation counts. Compare the native hook rows with the helper's status.
 
 - **R1, identify before capture:** Isolated prompt test checks the exact trigger, configured command, identifier and `[Y/n]` question, without selector or case input. Live test runs `hooks capture` while Droid is already running; the displayed command matches `/hooks` Effective. The probe's `list` is only partial evidence.
 - **R2, confirm or decline:** Isolated tests exercise Enter, Y, N and the readiness acknowledgement. N leaves no case, no registration and identical config. Live, Enter/Y shows the fresh case and prescribed waiting message; a real unrelated tool call leaves it armed with no raw file. Then the next Read can claim it. The earlier separate wrapper run checked a nonmatching LS, not this prompt or registration lifecycle.
@@ -83,7 +87,7 @@ Verify the shipped CLI path, not just the prototype commands. Use harmless disti
 
 Before pilot, exercise fault injection at activation and each persistence boundary. Verify that a lost reply can be recovered, disk errors do not alter live hook outcomes, and a partial case never appears complete. Compare direct, idle-armed and captured dispatch on real near-limit Read input, including first invocation and a handler near its timeout. Measure dispatch-to-child start and completion separately from report readiness; do not infer a release budget from the small fixture test.
 
-## 8. Delivery and open questions
+## 8. Proposed rollout and open questions
 
 1. Review the capture boundary with Droid runtime owners. Confirm a supported local control path and access to the effective resolver and serialized payload. Build a sandboxed fixture spike before committing to packaging or a broader rollout. This workspace contains the probe and tests, not an implementation of the runtime changes.
 2. Implement the narrow path behind a local opt-in, plus a repeatable disposable-project integration test. Gate the first pilot on R1–R8, fault recovery, and measured hook overhead. Turning off the opt-in should clear waiting registrations while leaving the original hooks runnable and completed cases readable offline. Keep the existing shell recipe for an isolated one-off case while the new path is unverified.
@@ -91,4 +95,4 @@ Before pilot, exercise fault injection at activation and each persistence bounda
 
 Open decisions for review: Which local IPC and project/session discovery can be reused, and what Droid version can ship them? What maximum serialized Read size, capture wait expiry and latency budget should we commit to after measurement? How should the helper be distributed and removed so setup and cleanup do not erase the gain? Are the supported replay shell environment and isolation instructions sufficient for the intended pilot?
 
-Local evidence: `arm-restore-demo/DEMO.md`, `arm-restore-demo/private/pair-check.txt`, `arm-restore-demo/private/cancel-check.txt`, and `evidence/wrapper-parity.txt`. These are evidence references, not customer attachments. No raw captures, private paths, fixture values, or transcripts are included in the report.
+The [prototype walkthrough](arm-restore-demo/DEMO.md) summarizes the public observations. `arm-restore-demo/private/pair-check.txt`, `arm-restore-demo/private/cancel-check.txt`, and `evidence/wrapper-parity.txt` were local evidence references, not files to distribute. The report excludes captures, private paths, fixture values, and transcripts.

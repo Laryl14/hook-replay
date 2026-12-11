@@ -1,9 +1,11 @@
-## Hooks Replay v1: build the remaining work
+# Standalone Hooks Replay v1: implementation handoff
 
-### Current state
-- **Prototype:** `arm-restore-demo/hook_replay.py` has explicit `list` and `arm PostToolUse/Read <case>` commands, matching only the literal `"Read"` matcher. It also has an atomic swap with snapshots, a `flock` claim, restore after capture and cancel, pass-through for a stale wrapper, a six-field result, and `replay <case> <cmd>`.
+**Historical implementation plan.** This handoff translated the [standalone design](hooks-replay-v1-standalone-design.md) into work to build and verify. “Planned” describes the requirements at that point, not the current CLI. See the [current guides](README.md#get-started) for usage and the [release evidence](evidence/v1/EVIDENCE.md) for recorded results.
+
+## Starting point
+- **Prototype:** `arm-restore-demo/hook_replay.py` provided `list` and `arm PostToolUse/Read <case>` for the literal `"Read"` matcher. It swapped the configuration atomically, saved snapshots, claimed under `flock`, and restored the file after capture or cancellation. A stale wrapper passed through. The prototype also had a six-field result and `replay <case> <cmd>`.
 - **Verified live on Droid 1.27.0, happy path only:** criteria 4 to 7, plus restore after capture and cancel (exact bytes, mode 0644).
-- **Still missing (the TDD marks these as proposed):**
+- **Planned for this handoff:**
   - Guided `[Y/n]` prompt with generated case names.
   - Case marker shown in Effective.
   - Matcher and overlay ambiguity checks.
@@ -14,9 +16,9 @@
   - Automated tests and fault injection.
   - Live checks for criteria 1 to 3.
 
-The prototype, `demo/` and `evidence/` stay untouched as reference material.
+The handoff kept the prototype, `demo/`, and earlier `evidence/` as reference material.
 
-### Deliverables (all new)
+## Planned deliverables
 ```
 hooks-cli/
   pyproject.toml        # stdlib-only, [project.scripts] hooks = "hooks_replay:main", pytest as dev extra
@@ -26,12 +28,12 @@ hooks-cli/
 live-demo/              # disposable project: .factory/hooks.json, handler.py (with audit), fixed.py, fixtures
 evidence/v1/EVIDENCE.md # criteria 1–8 table: test, observed result, pass/fail (+ automated results)
 ```
-**Install:** one documented command, picked after checking what works here. Homebrew Python blocks plain `pip install` (externally managed), so it will be `pipx install ./hooks-cli` if pipx is present. Otherwise it is a one-line `python3 -m venv ~/.local/share/hook-replay/venv && …/pip install ./hooks-cli && ln -s …/bin/hooks ~/.local/bin/hooks`.
+**Installation plan:** Document one command after testing the host. Homebrew Python blocks plain `pip install` because it's externally managed. The proposed paths were `pipx install ./hooks-cli` if available, or `python3 -m venv ~/.local/share/hook-replay/venv && …/pip install ./hooks-cli && ln -s …/bin/hooks ~/.local/bin/hooks` otherwise. The [automated results](hooks-cli/AUTOMATED-RESULTS.md#install-and-test) record which path worked.
 
 **Wrapper invocation:** the wrapper never relies on PATH, aliases, or an activated venv. It embeds the absolute interpreter (`sys.executable`) and the absolute module path, so it runs with `-I`:
 `: hr-<marker>; exec '/abs/python' -I '/abs/hooks_replay.py' _dispatch '<case-dir>' '<original command>'`
 
-### Architecture
+## Planned architecture
 ```mermaid
 flowchart LR
   CLI[hooks CLI] -->|swap cmd| CFG[.factory/hooks.json]
@@ -53,7 +55,7 @@ flowchart LR
   - `restore` state, tracked separately: `not_needed`, `pending`, `restored`, or `needs_recovery`.
   - Snapshots: `original.json`, `armed.json` and mode. Also `event.json`, which is immutable, and `result.json`.
 
-### Behavior by component
+## Planned behavior by component
 1. **Selection (criteria 1 and 3)**
    - Before coding this, re-read the public hooks docs for the config sources and matcher syntax.
    - Parse `.factory/hooks.json` as strict JSON. JSONC or malformed JSON is reported as unsupported, with no write.
@@ -106,7 +108,9 @@ flowchart LR
    - `hooks delete <case>` removes a case explicitly.
    - When exactly one case exists, it is used by default.
 
-### Automated tests (pytest, temporary projects, fake handlers, wrapper run as a subprocess)
+## Planned automated checks
+
+Run pytest with temporary projects and fake handlers. Launch the wrapper as a subprocess to compare its behavior against the original command.
 - **Selection:** zero matches, one match, two commands in one group, two groups, a broad or pipe matcher, an unclassified regex, JSONC or malformed JSON, an already wrapped command, an overlay file, and a command edited between inspect and consent. In each refusal case, bytes and mode stay unchanged and no case is created.
 - **Consent:** Enter, Y, y, N, and EOF; check the waiting text and marker; check that only the target command changes.
 - **Wrapper:**
@@ -125,7 +129,9 @@ flowchart LR
 - **Install:** after a clean install, `hooks` works from the project directory, and a wrapper launched with `env -i` (no PATH) still runs.
 - **Overhead:** measure child-start overhead and a near-limit input on a cold process, and record the numbers.
 
-### Live checks (unmodified Droid 1.27.0, `live-demo/`, installed `hooks`, TUI driven via the tuistory skill)
+## Planned live checks
+
+Use unmodified Droid 1.27.0, `live-demo/`, an installed `hooks` command, and tuistory to drive the terminal.
 1. **Capture and replay**
    - Arm with `hooks capture` and Enter.
    - Confirm the marker row in `/hooks` → Effective, with no duplicate.
@@ -140,9 +146,9 @@ flowchart LR
    - `cmp` and the mode match, and Effective shows the original command.
    - Trigger one read. The audit shows the original handler ran once, and the case has no event and no result.
 
-Also covered live: criterion 1's prompt text, N leaving the file unchanged, and one ambiguous config being refused. If a live step is blocked (for example, the Effective marker is truncated or the TUI can't be driven), I will mark it blocked in the table and report the automated result separately.
+Also check criterion 1's prompt text, decline with N without changing the file, and try one ambiguous configuration that should be refused. If a live step is blocked (for example, the marker is truncated or tuistory can't drive the terminal), record the blocker and report the automated result separately.
 
-### Final output
+## Planned release artifacts
 - `evidence/v1/EVIDENCE.md` with rows for criteria 1 to 8: test, observed result, and pass/fail, with live and automated results labeled.
 - The overhead numbers.
 - `hooks-cli/README.md` with the install command and exact rehearsal commands for both demo scenarios.

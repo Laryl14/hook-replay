@@ -22,7 +22,7 @@ def local(project, monkeypatch):
 
 def arm_local(project):
     root = hr.private_root(project.path)
-    selection = hr.inspect_selection(project.path, project.config)
+    selection, = hr.inspect_selections(project.path, project.config)
     hr.store_directory(root, create=True, private_levels=2)
     with hr.lock(root / ".lock"):
         return hr.arm(root, project.path, selection, {})

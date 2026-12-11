@@ -1,13 +1,15 @@
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
+import pty
 import selectors
 import shlex
 import stat
 import subprocess
 import sys
 import time
+import tty
 
 import pytest
 
@@ -52,6 +54,56 @@ def read_until(process, needle, timeout=7):
                 raise AssertionError(f"early exit: {bytes(buf)!r} {process.stderr.read()!r}")
             buf.extend(block)
     return bytes(buf)
+
+
+def read_terminal(fd):
+    output = bytearray()
+    while True:
+        try:
+            block = os.read(fd, 4096)
+        except BlockingIOError:
+            break
+        if not block:
+            break
+        output.extend(block)
+    return bytes(output)
+
+
+def run_with_terminals(project, arguments, terminal_stdout, terminal_stderr):
+    with ExitStack() as stack:
+        streams = []
+        for terminal in (terminal_stdout, terminal_stderr):
+            streams.append(pty.openpty() if terminal else None)
+            if terminal:
+                master, slave = streams[-1]
+                stack.callback(os.close, master)
+                stack.callback(os.close, slave)
+                tty.setraw(slave)  # Compare exact bytes without terminal newline mapping.
+        with subprocess.Popen(project.cli + arguments, cwd=project.path, env=project.env,
+                              stdout=streams[0][1] if streams[0] else subprocess.PIPE,
+                              stderr=streams[1][1] if streams[1] else subprocess.PIPE) as proc, \
+                selectors.DefaultSelector() as selector:
+            buffers = [bytearray(), bytearray()]
+            for index, (pair, pipe) in enumerate(zip(streams, (proc.stdout, proc.stderr), strict=True)):
+                fd = pair[0] if pair else pipe.fileno()
+                os.set_blocking(fd, False)
+                selector.register(fd, selectors.EVENT_READ, index)
+            deadline = time.monotonic() + 5
+            while proc.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    proc.kill()
+                    raise TimeoutError("command did not finish while reading terminal output")
+                for key, _ in selector.select(min(remaining, 0.01)):
+                    chunk = os.read(key.fd, 4096)
+                    if chunk:
+                        buffers[key.data].extend(chunk)
+                    else:
+                        selector.unregister(key.fd)
+            # Keep slave descriptors open until drained; macOS can discard unread output otherwise.
+            for key in selector.get_map().values():
+                buffers[key.data].extend(read_terminal(key.fd))
+            return proc.returncode, *(bytes(buffer) for buffer in buffers)
 
 
 class Project:

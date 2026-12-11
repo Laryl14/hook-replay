@@ -24,7 +24,10 @@ SELECTOR = f"{EVENT}/{TOOL}"
 CAPTURE_LIMIT = 8 * 1024 * 1024
 CASE_NAME = re.compile(r"case-[0-9a-f]{12}")
 VERSION = re.compile(r"(?:v)?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?")
-READ_TYPES = {"str", "dict", "list", "int", "float", "bool", "NoneType", "missing"}
+READ_TYPES = {
+    "str": "Text", "dict": "Object", "list": "Array", "int": "Integer",
+    "float": "Number", "bool": "Boolean", "NoneType": "Null", "missing": "Not provided",
+}
 CAPTURE_STATES = (
     "prepared", "waiting", "claimed", "input_saved", "complete", "cancelled", "incomplete", "failed",
 )
@@ -58,6 +61,10 @@ class ReplayError(ValueError):
     """A value-free diagnostic safe to show on the helper terminal."""
 
 
+class SelectionError(ReplayError):
+    """Capture cannot select a project hook safely."""
+
+
 def strict_json(raw):
     def pairs(items):
         mapping = {}
@@ -84,7 +91,7 @@ def json_object(raw):
 
 
 def selection_error(reason):
-    return ReplayError(f"Capture requires exactly one matching {SELECTOR} command: {reason}.")
+    return SelectionError(f"Capture cannot select a {SELECTOR} hook: {reason}.")
 
 
 def matcher_kind(value):
@@ -233,7 +240,7 @@ class Selection:
     command: str
 
 
-def inspect_selection(project, config):
+def inspect_selections(project, config):
     if config.parent == Path.home() / ".factory":
         raise selection_error("the user config is not editable project config")
     try:
@@ -241,22 +248,27 @@ def inspect_selection(project, config):
         snapshot = config_snapshot(config, editable=True)
         settings = json_object(snapshot.data)
         check_hook_policy(settings)
-        matches = list(matching_commands(settings))
-        if len(matches) != 1:
-            raise selection_error(f"found {len(matches)} matching commands")
-        kind, key_path, command = matches[0]
-        if kind != "exact":
-            raise selection_error("the only match is not a literal Read matcher")
-        if re.search(r"(?:^:\s*hr-[0-9a-f]+;|(?:^|\s)_dispatch(?:\s|$))", command):
-            raise selection_error("this hook is already set up to save input")
+        selections = []
+        seen = set()
+        for kind, key_path, command in matching_commands(settings):
+            if kind != "exact":
+                raise selection_error("a matching command does not use a literal Read matcher")
+            if re.search(r"(?:^:\s*hr-[0-9a-f]+;|(?:^|\s)_dispatch(?:\s|$))", command):
+                raise selection_error("a hook is already set up to save input")
+            if command in seen:
+                raise selection_error("duplicate command in the project hooks file")
+            seen.add(command)
+            selections.append(Selection(snapshot, key_path, command))
+        if not selections:
+            raise selection_error("no matching commands in the project hooks file")
         check_overlays(project, config)
     except (OSError, subprocess.SubprocessError):
         raise selection_error("the config or a known overlay is missing, unreadable, or unsafe") from None
+    except SelectionError:
+        raise
     except ReplayError as error:
-        if str(error).startswith("Capture requires"):
-            raise
         raise selection_error(str(error)) from None
-    return Selection(snapshot, key_path, command)
+    return selections
 
 
 def replace_command(selection, command):
@@ -595,7 +607,9 @@ def wrapper_command(case, original):
 
 def arm(root, project, selection, version):
     config = config_for(project)
-    if inspect_selection(project, config) != selection:
+    selected_now = next((entry for entry in inspect_selections(project, config)
+                         if entry.key_path == selection.key_path), None)
+    if selected_now != selection:
         raise selection_error("the config changed after inspection; inspect and confirm again")
     case = root / ("case-" + secrets.token_hex(6))
     armed = replace_command(selection, wrapper_command(case, selection.command))
@@ -784,21 +798,41 @@ def cancel_case(case, manifest):
         restore_case(case, manifest)
 
 
+ANSI_STYLES = {"heading": "1;36", "success": "32", "warning": "33", "error": "31"}
+
+
+def styled(text, role, *, stream=None):
+    stream = sys.stdout if stream is None else stream
+    if role and stream.isatty() and os.environ.get("TERM") != "dumb" and not os.environ.get("NO_COLOR"):
+        return f"\x1b[{ANSI_STYLES[role]}m{text}\x1b[0m"
+    return text
+
+
 def print_capture_status(manifest):
-    print(CAPTURE_MESSAGES[manifest["capture"]], flush=True)
+    state = manifest["capture"]
+    role = {
+        "waiting": "warning", "input_saved": "success", "complete": "success",
+        "cancelled": "warning", "incomplete": "warning", "failed": "error",
+    }.get(state)
+    print(styled(CAPTURE_MESSAGES[state], role), flush=True)
     if reason := REASONS.get(manifest.get("reason")):
-        print(reason, flush=True)
+        print(styled(reason, "warning"), flush=True)
 
 
 def print_restore_status(case, restore):
-    print(RESTORE_MESSAGES[restore], flush=True)
+    role = {"restored": "success", "needs_recovery": "error"}.get(restore)
+    print(styled(RESTORE_MESSAGES[restore], role), flush=True)
     if restore == "needs_recovery":
-        print(f"Review the project hook configuration, then run `hooks recover {case.name}`.",
+        print(styled(f"Review the project hook configuration, then run `hooks recover {case.name}`.", "warning"),
               flush=True)
 
 
+def print_case_name(case):
+    print(f"{styled('Case:', 'heading')} {case.name}", flush=True)
+
+
 def print_status(case, manifest):
-    print(f"Case: {case.name}", flush=True)
+    print_case_name(case)
     print_capture_status(manifest)
     print_restore_status(case, manifest["restore"])
 
@@ -810,7 +844,7 @@ def print_progress(case, manifest, previous):
     if restore != previous[1]:
         print_restore_status(case, restore)
     if capture == "complete":
-        print("Capture complete. Ready to report or replay.", flush=True)
+        print(styled("Capture complete. Ready to report or replay.", "success"), flush=True)
 
 
 def await_capture(root, case):
@@ -835,16 +869,39 @@ def await_capture(root, case):
         return 130
 
 
+def display_command(command):
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in command)
+
+
+def choose_hook(selections):
+    if len(selections) == 1:
+        return selections[0]
+    choices = {str(number): entry for number, entry in enumerate(selections, 1)}
+    print(styled(f"Available {SELECTOR} hooks:", "heading"))
+    for number, entry in choices.items():
+        print(f"  {number}. {display_command(entry.command)}")
+    while True:
+        choice = input(styled("Choose a hook by number (Enter to cancel):", "warning") + " ").strip()
+        if not choice:
+            return None
+        if choice in choices:
+            return choices[choice]
+        print(styled(f"Enter a number from 1 to {len(choices)}.", "warning"))
+
+
 def capture(root, project, cases):
     if active := outstanding(cases):
-        print("Finish or cancel this case before starting another.")
+        print(styled("Finish or cancel this case before starting another.", "warning"))
         print_status(*active)
         return 0
-    selection = inspect_selection(project, config_for(project))
-    shown = "".join(c if c.isprintable() else repr(c)[1:-1] for c in selection.command)
-    print(f"Runs after: Droid reads a file\nCommand: {shown}\nEvent: {SELECTOR}", flush=True)
+    selections = inspect_selections(project, config_for(project))
     try:
-        consent = input("Capture the next run of this hook? [Y/n] ")
+        selection = choose_hook(selections)
+        if selection is None:
+            return 0
+        shown = display_command(selection.command)
+        consent = input(f"Temporarily wrap {shown} to capture its next Read invocation? "
+                        f"{styled('[Y/n]', 'warning')} ")
     except EOFError:
         return 0
     if consent.strip().lower() not in {"", "y"}:
@@ -854,14 +911,18 @@ def capture(root, project, cases):
     store_directory(root, create=True, private_levels=2)
     with lock(root / ".lock"):
         if active := outstanding(recover_all(root)):
-            print("Finish or cancel this case before starting another.")
+            print(styled("Finish or cancel this case before starting another.", "warning"))
             print_status(*active)
             return 0
         case, manifest = arm(root, project, selection, version)
-    print(f"Case: {case.name}\nProject hook configuration updated.", flush=True)
-    print(f"Before the next read, open /hooks → Effective and look for hr-{manifest['marker']}.", flush=True)
-    print("If the marker is missing or there is a duplicate row, press Ctrl+C here to cancel.", flush=True)
-    print(CAPTURE_MESSAGES["waiting"], flush=True)
+    print_case_name(case)
+    print(styled("Project hook configuration updated.", "success"), flush=True)
+    print(styled(f"Before the next read, open /hooks → Effective and look for hr-{manifest['marker']}.",
+                 "warning"), flush=True)
+    print("Only the chosen hook should show the marker. Other distinct hooks can still appear.", flush=True)
+    print(styled("If the chosen hook is not the only marked row, or it appears more than once, "
+                 "press Ctrl+C here to cancel.", "warning"), flush=True)
+    print_capture_status(manifest)
     return await_capture(root, case)
 
 
@@ -882,12 +943,13 @@ def require_complete(case, manifest):
     return json_object(private_read(case / "result.json"))
 
 
-def report(result, provenance):
-    version = provenance.get("version")
+def report_droid_version(version):
     if not isinstance(version, str) or not VERSION.fullmatch(version):
-        version = "unknown (unconfirmed; droid --version unavailable)"
-    else:
-        version += " (unconfirmed; helper's droid --version)"
+        return "unknown (unconfirmed; droid --version unavailable)"
+    return version + " (unconfirmed; helper's droid --version)"
+
+
+def report_result(result):
     result_type = result.get("read_response_type")
     status = result.get("returncode")
     if not isinstance(result_type, str) or result_type not in READ_TYPES or type(status) is not int:
@@ -897,21 +959,159 @@ def report(result, provenance):
             status = "signal " + signal.Signals(-status).name
         except ValueError:
             raise ReplayError("case result signal is invalid") from None
-    print(json.dumps({
+    return status, result_type
+
+
+def report(result, provenance, *, as_json):
+    version = report_droid_version(provenance.get("version"))
+    status, result_type = report_result(result)
+    fields = {
         "event": EVENT, "tool": TOOL, "droid_version": version, "invocations": 1,
         "exit_status": status, "read_response_type": result_type,
-    }))
+    }
+    if as_json:
+        print(json.dumps(fields))
+    else:
+        detail = f"exit {status}" if isinstance(status, int) else status
+        outcome = "Failed" if status else "Succeeded"
+        rows = (
+            ("Hook", f"{fields['event']} / {fields['tool']}"),
+            ("Runs saved", fields["invocations"]),
+            ("Original result", styled(f"{outcome} ({detail})", "error" if status else "success")),
+            ("Response type", READ_TYPES[result_type]),
+            ("Droid version", fields["droid_version"]),
+        )
+        print(styled("Hook capture report", "heading"))
+        for label, value in rows:
+            print(f"  {styled(f'{label:<18}', 'heading')}{value}")
+
+
+def export_version(value):
+    if isinstance(value, str) and len(value) <= 64 and value.isascii() and VERSION.fullmatch(value):
+        return value
+    return None
+
+
+def reporting_environment():
+    # Keep platform and package discovery off the hook dispatch path.
+    from importlib import metadata
+    import platform
+
+    system = platform.system()
+    architecture = platform.machine()
+    if system == "Darwin":
+        os_name, version = "macOS", platform.mac_ver()[0]
+    elif system == "Linux":
+        os_name, version = "Linux", platform.release().partition("-")[0]
+    else:
+        os_name, version = "Unknown", ""
+    if re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}", version):
+        os_name = f"{os_name} {version}"
+    if architecture not in {"arm64", "aarch64", "x86_64", "i386", "i686"}:
+        architecture = "Unknown"
+    try:
+        helper_version = export_version(metadata.version("hooks-replay"))
+    except metadata.PackageNotFoundError:
+        helper_version = None
+    return os_name, architecture, helper_version or "Unknown"
+
+
+def export_report(root, name):
+    cases = {}
+    for case in case_dirs(root):
+        try:
+            cases[case.name] = case, read_manifest(case)
+        except FileNotFoundError:
+            # A case without a published manifest isn't ready to inspect.
+            continue
+    case, manifest = lookup_case(cases, name)
+    try:
+        status, result_type = report_result(json_object(private_read(case / "result.json")))
+    except (OSError, ReplayError):
+        status, result_type = None, None
+    if isinstance(status, int):
+        outcome = f"Exit {status}" if status <= 255 else "Unavailable"
+    else:
+        outcome = status or "Unavailable"
+    response = f"{READ_TYPES[result_type]} (`{result_type}`)" if result_type else "Unavailable"
+    droid = report_droid_version(export_version(manifest["droid_version"].get("version")))
+    os_name, architecture, helper_version = reporting_environment()
+    lines = [
+        "# Hooks Replay engineering handoff",
+        "",
+        "## Recorded by Hooks Replay",
+        "",
+        f"- Hook: `{SELECTOR}`",
+        f"- Capture state: `{manifest['capture']}`",
+    ]
+    if reason := manifest.get("reason"):
+        lines.append(f"- Capture reason: `{reason}`. {REASONS[reason]}")
+    lines.extend([
+        f"- On-disk restoration state: `{manifest['restore']}`",
+        f"- Original hook process outcome: {outcome}",
+        f"- Read response type: {response}",
+        f"- Droid version probe at capture: {droid}",
+        f"- Reporting host: {os_name}, {architecture}",
+        f"- Reporting Hooks Replay version: {helper_version}",
+        "",
+        "The hook process outcome doesn't say how Droid handled it. Restoration state is",
+        "from the case record, not the settings loaded in Droid.",
+        "",
+        "## Complete before sending",
+        "",
+        "Hooks Replay can't identify the originating surface or confirm the runtime version.",
+        "Fill in what you can verify. Review and redact the handoff before sharing it.",
+        "",
+        "- Surface that initiated the Read (operator-reported; CLI, desktop, web, IDE, headless, or other): Unknown",
+        "- Client name and version (operator-reported): Unknown",
+        "- Confirmed Droid runtime version (operator-reported): Unknown",
+        "- Expected behavior:",
+        "- Actual behavior:",
+        "- Minimal reproduction steps:",
+        "- Impact and frequency:",
+        "- Reviewed evidence excerpt (optional):",
+    ])
+    print("\n".join(lines))
+    return 0
+
+
+def print_replay_message(message, role, *, prefix=""):
+    try:
+        print(prefix + styled(message, role, stream=sys.stderr), file=sys.stderr, flush=True)
+    except OSError:
+        # A terminal disconnected. Don't change whether the hook runs or its status.
+        pass
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("capture", help="save the input from the next matching hook run")
-    for name in ("status", "cancel", "recover", "report", "delete", "replay"):
+    for name in ("status", "cancel", "recover", "report", "delete"):
         sub = commands.add_parser(name)
         sub.add_argument("case", nargs=None if name == "delete" else "?")
-        if name == "replay":
-            sub.add_argument("--original", action="store_true")
+        if name == "report":
+            formats = sub.add_mutually_exclusive_group()
+            formats.add_argument("--json", action="store_true", help="show JSON even in a terminal")
+            formats.add_argument("--export", action="store_true", help="print an editable Markdown engineering handoff")
+    replay = commands.add_parser(
+        "replay",
+        help="run a command with saved hook input",
+        usage="%(prog)s [case] --original\n       %(prog)s [case] -- <program> [args...]",
+        description="Replay a completed case without starting another Droid turn. "
+                    "Run this from the project directory where you captured the hook input.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  hooks replay --original\n"
+            "  hooks replay case-0123456789ab -- python3 fixed.py\n\n"
+            "Everything after -- is passed as the replacement program and its arguments,\n"
+            "not parsed as hooks options."
+        ),
+    )
+    replay.add_argument("case", nargs="?",
+                        help="case name shown by hooks capture; omit only if the project has exactly one case")
+    replay.add_argument("--original", action="store_true", help="run the recorded shell command")
     correction = []
     if argv[:1] == ["replay"] and "--" in argv:
         separator = argv.index("--")
@@ -936,6 +1136,8 @@ def cli(argv):
         return capture(root, project, cases)
     if not store_directory(root, private_levels=2):
         raise ReplayError("No cases for this project. Run `hooks capture` to start one.")
+    if args.action == "report" and args.export:
+        return export_report(root, args.case)
     with lock(root / ".lock"):
         case, manifest = lookup_case(recover_all(root), args.case)
         if args.action in {"status", "recover", "cancel"}:
@@ -948,28 +1150,27 @@ def cli(argv):
                 raise ReplayError(f"Cannot delete this case yet. Run `hooks status {case.name}` for next steps.")
             shutil.rmtree(case)
             sync_directory(root)
-            print(f"Deleted case {case.name}.")
+            print(styled(f"Deleted case {case.name}.", "success"))
             return 0
         result = require_complete(case, manifest)
         event_file = private_fd(case / "event.json", os.O_RDONLY)
     with os.fdopen(event_file, "rb") as event:
         if args.action == "report":
-            report(result, manifest["droid_version"])
+            report(result, manifest["droid_version"], as_json=args.json or not sys.stdout.isatty())
             return 0
         child = ["/bin/sh", "-c", manifest["command"]] if args.original else correction
+        interactive = sys.stdout.isatty() and sys.stderr.isatty()
+        label = "Original" if args.original else "Replacement"
+        if interactive:
+            print_replay_message(f"{label} replay: using saved input offline.", "heading")
         try:
             status = subprocess.run(child, stdin=event, cwd=manifest["cwd"]).returncode
         except OSError:
             raise ReplayError("Could not start the replay command. Check that the command and its working directory still exist.") from None
-    if sys.stdout.isatty() and sys.stderr.isatty():
-        label = "Original" if args.original else "Replacement"
+    if interactive:
         outcome = "failed" if status else "succeeded"
         detail = f"signal {signal.Signals(-status).name}" if status < 0 else f"exit {status}"
-        try:
-            print(f"{label} replay {outcome} ({detail}).", file=sys.stderr, flush=True)
-        except OSError:
-            # A terminal disconnected after the child ran. Keep its status.
-            pass
+        print_replay_message(f"{label} replay {outcome} ({detail}).", "error" if status else "success", prefix="\n")
     return mirror_status(status)
 
 
@@ -990,11 +1191,11 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 130
     except ReplayError as error:
-        print(f"hooks: {error}", file=sys.stderr)
+        print(styled(f"hooks: {error}", "error", stream=sys.stderr), file=sys.stderr)
         return 1
     except (OSError, subprocess.SubprocessError):
-        print("hooks: A local file or command operation failed. Run `hooks recover` if a case remains.",
-              file=sys.stderr)
+        message = "hooks: A local file or command operation failed. Run `hooks recover` if a case remains."
+        print(styled(message, "error", stream=sys.stderr), file=sys.stderr)
         return 1
 
 

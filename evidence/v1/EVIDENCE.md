@@ -1,8 +1,14 @@
-# Hooks Replay v1 release evidence
+# What passed in the Hooks Replay v1 rehearsal
 
-The eight criteria passed in the final live rehearsal on macOS, with unmodified Droid 1.27.0, Python 3.13.3, and the installed `hooks` CLI. Tuistory 0.12.0 drove Droid in a disposable copy outside the checkout. The installed module matched the implementation at `8947b90` byte for byte. Raw captures, audits, and terminal snapshots stayed local.
+All eight release criteria passed in the final v1 live rehearsal. This page records that test, not the behavior of every later build. To run the current demo, see [Verify a Hooks Replay demo](../../docs/verify-demo.md).
+
+## Test environment
+
+The rehearsal used macOS, unmodified Droid 1.27.0, Python 3.13.3, and the installed `hooks` CLI. Tuistory 0.12.0 drove Droid in a disposable copy outside the checkout. The installed module matched `8947b90` byte for byte. Raw captures, audits, and terminal snapshots stayed local.
 
 ## Acceptance criteria
+
+The tested build refused two commands under a literal `Read` matcher (criterion 3). The [current CLI](../../docs/cli-reference.md#supported-hook-configuration) offers a picker for distinct eligible commands. The table preserves the original verdict.
 
 | Criterion | Live test | Live observation and verdict |
 | --- | --- | --- |
@@ -15,7 +21,7 @@ The eight criteria passed in the final live rehearsal on macOS, with unmodified 
 | 7. Verify the fix on the same input | Run `hooks replay -- python3 fixed.py` and compare output against the independent fixtures. Check the capture after both replays. | **Pass.** The command exited 0 and returned exactly the inventory value from `first.txt`, not `second.txt`. The saved event bytes and modification time were unchanged. |
 | 8. Provide a shareable report | Run `hooks report` on the completed case; check the exact fields, owner and modes. Also try a cancelled case. | **Pass.** The report showed only the six fields below. The independent observations matched the count, outcome, Read result type, and binary version; the report marked its own version probe as unconfirmed for the session. The case directory was user-owned at `0700`, and its files were `0600`. The cancelled case was refused. |
 
-Observed report:
+The recorded run produced this report:
 
 ```json
 {
@@ -28,7 +34,11 @@ Observed report:
 }
 ```
 
-**Live cross-session check (`5ac9999`).** Two independent Droid sessions sharing the disposable project each showed the same single case marker before their Read prompts were submitted concurrently. Both turns completed with one audited handler run each (249.9 ms apart). Only one new event was stored, matching exactly one of the audit entries. Both sessions showed the original row again after restoration. This confirms project-wide capture, not per-session isolation, and does not establish that both dispatches reached the claim lock simultaneously.
+## Check project-wide capture
+
+In a separate live check (`5ac9999`), two Droid sessions sharing the disposable project showed the same case marker. Both received Read prompts concurrently. Each turn completed with one audited hook run, 249.9 ms apart. The single saved input matched exactly one audit entry. Both sessions showed the original command after restoration.
+
+This confirmed one capture across the project, not isolation by session. It didn't show that both dispatches reached the claim lock at the same time.
 
 ## Timing and size
 
@@ -38,9 +48,9 @@ Observed report:
 | Live consent → first Effective observation, final installed wrapper | 2.848 s for the paired-Read case and 3.372 s for the cancellation case. Includes key delivery, the helper's install and waiting checks, and panel navigation. |
 | Live larger input → result file readiness (`5ac9999`) | An 8,176,000-byte fixture tested through Droid produced 66,127 serialized stdin bytes (65,535 Read response characters), independently matched to handler stdin. `result.json` first appeared 58.3 ms after `event.json` in a single trial sampled every 2 ms. The Read response did not approach the helper's 8 MiB input limit; the automated near-limit run covers that boundary separately. |
 
-### Automated cold-process overhead
+### Measure cold-process overhead
 
-Seven paired trials per size on the final installed build, using a synthetic Read envelope and fresh processes without flushing the filesystem cache. Values are median (minimum–maximum), in milliseconds.
+The automated benchmark ran seven paired trials per size on the final installed build. It used a synthetic Read envelope and fresh processes without flushing the filesystem cache. Values are median (minimum–maximum), in milliseconds.
 
 | Measurement | 256 bytes | 8,388,608 bytes (8 MiB) |
 | --- | ---: | ---: |
@@ -53,11 +63,11 @@ Seven paired trials per size on the final installed build, using a synthetic Rea
 | Child finish → reportable manifest | 5.21 (3.43–17.61) | 4.91 (4.25–6.22) |
 | Reportable manifest → new `hooks report` process exits | 72.42 (49.31–198.93) | 55.54 (52.31–67.25) |
 
-Every 8 MiB trial captured and forwarded identical bytes, with a maximum wrapped end-to-end time of 181.81 ms at that size. Across both sizes the largest observed wrapped time was 296.33 ms. These measurements are not a guarantee for arbitrary hooks or host conditions.
+Every 8 MiB trial captured and forwarded identical bytes. The largest wrapped end-to-end time was 181.81 ms at that size and 296.33 ms across both sizes. These results describe the tested host and commands, not a guarantee for other hooks or environments.
 
 ## Automated checks
 
-The final build passed **70 tests in 24.53 s**: 32 selection and consent, 12 dispatch and contention, 18 restoration and faults, 7 report/replay/privacy, and 1 clean install. See [the automated results](../../hooks-cli/AUTOMATED-RESULTS.md) for the full coverage. These tests did not run Droid.
+The recorded build passed **70 tests in 24.53 s**: 32 selection and consent, 12 dispatch and contention, 18 restoration and faults, 7 report/replay/privacy, and 1 clean install. [Read the automated results](../../hooks-cli/AUTOMATED-RESULTS.md) for the full breakdown. The automated tests didn't run Droid.
 
 | Criteria | Automated result |
 | --- | --- |

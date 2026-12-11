@@ -1,15 +1,18 @@
 import hashlib
 import json
 import os
+import re
+import signal
 import stat
 import sys
 
 import pytest
 
-from conftest import event, group
+from conftest import event, group, run_with_terminals
 
 
 def test_complete_case_replays_exact_bytes_in_recorded_cwd_and_report_is_private(project):
+    project.env["TERM"] = "dumb"
     command = project.program("""\
 import hashlib, json, os, sys
 raw = sys.stdin.buffer.read()
@@ -34,7 +37,14 @@ print(json.dumps({"inventory": value}))
 """)
     project.write({"PostToolUse": [group(command)]})
     first = "EVENT_CANARY_FIRST"
-    raw = event(f"inventory={first}\n")
+    raw = b" \n" + json.dumps({
+        **json.loads(event(f"inventory={first}\n")),
+        "session_id": "SESSION_CANARY",
+        "message_id": "MESSAGE_CANARY",
+        "transcript_path": "TRANSCRIPT_CANARY",
+        "client": "CLIENT_CANARY",
+    }).encode() + b"\r\n"
+    project.env["DROID_CLIENT"] = "ENVIRONMENT_CANARY"
     with project.running_capture() as foreground:
         project.start(foreground)
         native = project.dispatch(project.wrapper(), raw, cwd=actual_cwd)
@@ -63,16 +73,103 @@ print(json.dumps({"inventory": value}))
         "droid_version": "1.27.0 (unconfirmed; helper's droid --version)",
         "invocations": 1, "exit_status": 1, "read_response_type": "str",
     }
+    code, human, error = run_with_terminals(project, ["report", case.name], True, False)
+    assert code == 0 and not error
+    assert human == (
+        b"Hook capture report\n"
+        b"  Hook              PostToolUse / Read\n"
+        b"  Runs saved        1\n"
+        b"  Original result   Failed (exit 1)\n"
+        b"  Response type     Text\n"
+        b"  Droid version     1.27.0 (unconfirmed; helper's droid --version)\n"
+    )
+    project.env.update(TERM="xterm-256color", NO_COLOR="")
+    code, colored, error = run_with_terminals(project, ["report", case.name], True, False)
+    assert code == 0 and not error
+    assert colored.startswith(b"\x1b[1;36mHook capture report\x1b[0m\n")
+    assert b"\x1b[1;36mOriginal result   \x1b[0m\x1b[31mFailed (exit 1)\x1b[0m\n" in colored
+    assert re.sub(rb"\x1b\[[0-9;]+m", b"", colored) == human
+    assert run_with_terminals(project, ["report", "--json", case.name], True, True) == (
+        0, report.stdout, b"",
+    )
+    assert run_with_terminals(project, ["report"], False, True) == (0, report.stdout, b"")
+    exported = project.run("report", "--export")
+    assert exported.returncode == 0 and not exported.stderr
+    assert run_with_terminals(project, ["report", case.name, "--export"], True, True) == (
+        0, exported.stdout, b"",
+    )
+    for line in (
+        "# Hooks Replay engineering handoff", "## Recorded by Hooks Replay", "## Complete before sending",
+        "- Hook: `PostToolUse/Read`", "- Capture state: `complete`",
+        "- On-disk restoration state: `restored`", "- Original hook process outcome: Exit 1",
+        "- Read response type: Text (`str`)",
+        "- Droid version probe at capture: 1.27.0 (unconfirmed; helper's droid --version)",
+        "- Surface that initiated the Read (operator-reported; CLI, desktop, web, IDE, headless, or other): Unknown",
+        "- Client name and version (operator-reported): Unknown",
+        "- Confirmed Droid runtime version (operator-reported): Unknown",
+        "- Expected behavior:", "- Actual behavior:", "- Minimal reproduction steps:",
+        "- Impact and frequency:", "- Reviewed evidence excerpt (optional):",
+    ):
+        assert line.encode() in exported.stdout.splitlines()
+    assert (actual_cwd / "audit").read_text().splitlines() == [digest, digest]
+    assert (case / "event.json").read_bytes() == raw
     status = project.run("status")
     assert status.returncode == 0
     assert b"Saved input from one hook run.\nOriginal project hook configuration restored on disk.\n" in status.stdout
+    code, colored, error = run_with_terminals(project, ["status"], True, False)
+    assert code == 0 and not error
+    assert colored == (
+        b"\x1b[1;36mCase:\x1b[0m " + case.name.encode() + b"\n"
+        b"\x1b[32mSaved input from one hook run.\x1b[0m\n"
+        b"\x1b[32mOriginal project hook configuration restored on disk.\x1b[0m\n"
+    )
+    for term, no_color in [("dumb", ""), ("xterm-256color", "1")]:
+        project.env.update(TERM=term, NO_COLOR=no_color)
+        assert run_with_terminals(project, ["status"], True, True) == (0, status.stdout, b"")
+        assert run_with_terminals(project, ["report"], True, True) == (0, human, b"")
     for value in (first, "COMMAND_CANARY", "PATH_CANARY", "CWD_CANARY", "PRIVATE_STDOUT",
-                  "PRIVATE_STDERR", digest, str(project.version_path), str(case), sys.executable):
-        assert value.encode() not in status.stdout + status.stderr + report.stdout + report.stderr
+                  "PRIVATE_STDERR", "SESSION_CANARY", "MESSAGE_CANARY", "TRANSCRIPT_CANARY",
+                  "CLIENT_CANARY", "ENVIRONMENT_CANARY", digest, str(project.version_path), str(case),
+                  sys.executable):
+        assert value.encode() not in status.stdout + status.stderr + report.stdout + human + exported.stdout
+    assert case.name.encode() not in human + report.stdout + exported.stdout
     for path in (project.store, case.parent, case, *case.iterdir(), case.parent / ".lock"):
         mode = 0o700 if path.is_dir() else 0o600
         assert stat.S_IMODE(path.stat().st_mode) == mode and path.stat().st_uid == os.getuid()
     project.restored()
+
+
+@pytest.mark.parametrize(("command", "returncode", "result", "exit_status"), [
+    ("exit 0", 0, "Succeeded (exit 0)", 0),
+    ("kill -TERM $$", -signal.SIGTERM, "Failed (signal SIGTERM)", "signal SIGTERM"),
+])
+def test_report_explains_success_and_signal_without_a_version(project, command, returncode, result, exit_status):
+    project.env["TERM"] = "dumb"
+    project.version_path.unlink()
+    project.write({"PostToolUse": [group(command)]})
+    with project.running_capture() as foreground:
+        project.start(foreground)
+        live = project.dispatch(project.wrapper(), event({"private": "REPORT_DATA_CANARY"}))
+        assert live.returncode == returncode, live.stderr
+        foreground.communicate(timeout=5)
+        assert foreground.returncode == 0
+    code, output, error = run_with_terminals(project, ["report"], True, True)
+    assert code == 0 and not error
+    assert f"Original result   {result}\n".encode() in output
+    assert b"Response type     Object\n" in output
+    assert b"Droid version     unknown (unconfirmed; droid --version unavailable)\n" in output
+    assert b"REPORT_DATA_CANARY" not in output
+    piped = project.run("report")
+    assert piped.returncode == 0 and not piped.stderr
+    fields = json.loads(piped.stdout)
+    assert fields["exit_status"] == exit_status and fields["read_response_type"] == "dict"
+    assert fields["droid_version"] == "unknown (unconfirmed; droid --version unavailable)"
+
+    exported = project.run("report", "--export")
+    assert exported.returncode == 0 and not exported.stderr
+    expected_outcome = "Exit 0" if returncode == 0 else "signal SIGTERM"
+    assert f"- Original hook process outcome: {expected_outcome}\n".encode() in exported.stdout
+    assert b"- Droid version probe at capture: unknown (unconfirmed; droid --version unavailable)" in exported.stdout
 
 
 def test_default_store_is_private_and_canonical(project):
@@ -108,7 +205,7 @@ def test_unsafe_store_refuses_without_config_edit(project, mode):
     project.restored()
 
 
-def test_symlinked_event_can_neither_be_reported_nor_replayed(project):
+def test_only_export_can_report_when_the_event_is_symlinked(project):
     with project.running_capture() as foreground:
         project.start(foreground)
         assert project.dispatch(project.wrapper(), event()).returncode == 0
@@ -120,7 +217,70 @@ def test_symlinked_event_can_neither_be_reported_nor_replayed(project):
     for args in (("report",), ("replay", "--original")):
         result = project.run(*args)
         assert result.returncode == 1 and not result.stdout
+    export = project.run("report", "--export")
+    assert export.returncode == 0 and not export.stderr
+    assert b"- Original hook process outcome: Exit 0" in export.stdout
     project.restored()
+
+
+def test_export_works_before_a_result_and_does_not_modify_the_case(project):
+    with project.running_capture() as foreground:
+        project.start(foreground)
+        armed = project.config.read_bytes()
+        waiting = project.run("report", "--export")
+        assert waiting.returncode == 0 and not waiting.stderr
+        assert b"- Capture state: `waiting`" in waiting.stdout
+        assert b"- On-disk restoration state: `pending`" in waiting.stdout
+        assert b"- Original hook process outcome: Unavailable" in waiting.stdout
+        assert project.config.read_bytes() == armed
+        assert project.run("cancel").returncode == 0
+        foreground.communicate(timeout=5)
+
+    case = project.case()
+    lockfile = case.parent / ".lock"
+    lockfile.unlink()
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in case.iterdir()}
+    cancelled = project.run("report", "--export")
+    assert cancelled.returncode == 0 and not cancelled.stderr
+    assert b"- Capture state: `cancelled`" in cancelled.stdout
+    assert b"- On-disk restoration state: `restored`" in cancelled.stdout
+    assert b"- Original hook process outcome: Unavailable" in cancelled.stdout
+    assert b"- Read response type: Unavailable" in cancelled.stdout
+    assert "event.json" not in before and "result.json" not in before
+    assert not lockfile.exists()
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in case.iterdir()} == before
+    project.restored()
+
+
+def test_export_preserves_the_reason_and_does_not_recover(project):
+    with project.running_capture() as foreground:
+        project.start(foreground)
+        assert project.run("cancel").returncode == 0
+        foreground.communicate(timeout=5)
+    path = project.case() / "case.json"
+    recorded = {
+        **project.manifest(), "capture": "incomplete", "reason": "input_too_large", "restore": "needs_recovery",
+    }
+    path.write_text(json.dumps(recorded))
+    before = path.read_bytes()
+    exported = project.run("report", "--export")
+    assert exported.returncode == 0 and not exported.stderr
+    assert b"- Capture state: `incomplete`" in exported.stdout
+    assert b"- Capture reason: `input_too_large`. Hook input exceeded the 8 MiB capture limit." in exported.stdout
+    assert b"- On-disk restoration state: `needs_recovery`" in exported.stdout
+    assert b"- Original hook process outcome: Unavailable" in exported.stdout
+    assert path.read_bytes() == before
+    project.restored()
+
+
+def test_export_rejects_json_and_requires_a_case(project):
+    conflict = project.run("report", "--export", "--json")
+    assert conflict.returncode == 2 and not conflict.stdout
+    assert b"not allowed with argument" in conflict.stderr
+    absent = project.run("report", "--export")
+    assert absent.returncode == 1 and not absent.stdout
+    assert b"No cases for this project" in absent.stderr
+    assert not project.store.exists()
 
 
 def test_fresh_cases_require_an_explicit_name_when_multiple_exist(project):
@@ -133,6 +293,12 @@ def test_fresh_cases_require_an_explicit_name_when_multiple_exist(project):
             foreground.communicate(timeout=5)
     assert names[0] != names[1]
     assert b"multiple cases" in project.run("status").stderr
+    implicit = project.run("report", "--export")
+    assert implicit.returncode == 1 and not implicit.stdout and b"multiple cases" in implicit.stderr
+    explicit = project.run("report", names[1], "--export")
+    assert explicit.returncode == 0 and not explicit.stderr
+    assert b"- Capture state: `cancelled`" in explicit.stdout
+    assert not any(name.encode() in explicit.stdout for name in names)
     assert project.run("status", names[0]).returncode == 0
     assert project.run("delete", names[0]).returncode == 0
     assert project.run("status").returncode == 0

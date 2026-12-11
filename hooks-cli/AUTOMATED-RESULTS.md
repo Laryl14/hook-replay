@@ -1,16 +1,20 @@
-# Hooks Replay v1 automated results
+# What the Hooks Replay v1 automated tests covered
+
+The tested build passed **70 tests in 24.53 s** on macOS 26.3 arm64 with Python 3.13.3. This page records the test and benchmark for that build, not results for the current checkout. For checks with an actual Droid session, see the [v1 live rehearsal](../evidence/v1/EVIDENCE.md).
 
 ## Install and test
 
-Homebrew Python is externally managed and `pipx` was not installed. From the repository root, the documented venv install succeeded:
+The test host used Homebrew Python, which is externally managed, and didn't have `pipx`. This command installed the tested `hooks` build from the repository root:
 
 ```sh
 python3 -m venv ~/.local/share/hook-replay/venv && ~/.local/share/hook-replay/venv/bin/pip install ./hooks-cli && mkdir -p ~/.local/bin && ln -s ~/.local/share/hook-replay/venv/bin/hooks ~/.local/bin/hooks
 ```
 
-`hooks --help` ran from the project and from another directory. The pytest install test built the package into a second clean venv, invoked `hooks` through a symlink on `PATH`, and successfully dispatched a wrapper under `env -i`. Runtime uses only the Python standard library; pytest is a development extra.
+`hooks --help` ran from both the project and a different directory. The install test built the package in a second clean virtual environment, ran `hooks` through a symlink on `PATH`, and dispatched a wrapper under `env -i`. The helper uses the Python standard library at runtime. Pytest is a development extra.
 
-The final installed module matched the tracked source byte for byte. Module SHA-256: `5ac240a3fd500fc3f014382c684b7cbcdf22d7b1060d583fabd81e02ecb74803`. Git HEAD at reinstall: `8947b908a4373a2305d517ca0abdd49ddca54791`.
+The installed module matched the tracked source byte for byte. The Git revision at reinstall was `8947b908a4373a2305d517ca0abdd49ddca54791`, and the module SHA-256 was `5ac240a3fd500fc3f014382c684b7cbcdf22d7b1060d583fabd81e02ecb74803`.
+
+## Test results
 
 | Area | Passed | What was checked |
 | --- | ---: | --- |
@@ -21,11 +25,11 @@ The final installed module matched the tracked source byte for byte. Module SHA-
 | Clean install | 1 | Installed entry point, execution from another directory, isolated wrapper interpreter and module. |
 | **Total** | **70** | **70 passed in 24.53 s** on macOS 26.3 arm64, Python 3.13.3. |
 
-The installation and rehearsal guide's eight shell blocks also passed `/bin/sh -n`. The automated tests did not run Droid; the separate live evidence covers Effective reload, actual Droid input, and the two-session rehearsal.
+The eight shell blocks in the guide at the time also passed `/bin/sh -n`. The automated suite didn't run Droid. The separate live rehearsal checked **Effective**, actual Droid input, and two sessions using the same project.
 
 ## Cold-process timing
 
-`python3 hooks-cli/tests/measure_overhead.py` runs the installed helper from fresh processes on disposable project configs. It compares a direct handler with the same handler launched through an armed wrapper, checks byte length and digest independently, and polls `case.json` at 1 ms for the first reportable state. The benchmark uses a synthetic Read envelope, not an actual large Droid response. Process startup is included; the filesystem cache is not flushed.
+`python3 hooks-cli/tests/measure_overhead.py` runs the installed helper in fresh processes against disposable project configurations. It compares the same handler with and without the wrapper, checks byte length and digest independently, and polls `case.json` at 1 ms for the first reportable state. The benchmark includes process startup and uses a synthetic Read envelope, not an actual large Droid response. It doesn't flush the filesystem cache.
 
 Seven paired trials per input size, final installed build. Values are median (minimum–maximum) in milliseconds:
 
@@ -40,11 +44,11 @@ Seven paired trials per input size, final installed build. Values are median (mi
 | Child finish to reportable manifest | 5.21 (3.43–17.61) | 4.91 (4.25–6.22) |
 | Reportable manifest to `hooks report` exit, including a new CLI process | 72.42 (49.31–198.93) | 55.54 (52.31–67.25) |
 
-The final run retains the 8 MiB limit: all seven exact-limit samples saved and delivered identical bytes, and the largest observed wrapped end-to-end time at that size was 181.81 ms. The slower small-input trial is included in the range. These are host observations, not a latency guarantee. The live evidence records the reload timing separately because only Droid's Effective view establishes visible reload.
+All seven samples at the 8 MiB limit saved and delivered identical bytes. At that size, the largest wrapped end-to-end time was 181.81 ms. The small-input range includes the slower trial. These measurements don't guarantee latency on another host. See the live evidence for visible reload timing, which the benchmark doesn't measure.
 
-## Scope and implementation choices
+## Behavior of the tested build
 
 - The prepared journal is the durably written `case.json` phase, with both snapshots persisted before the config swap. The event is published once from an exclusive temporary file without replacing an existing event.
-- Selection follows the documented comma and pipe list syntax for identifying conflicts. Only a literal `Read` matcher can be armed. The helper refuses known duplicate sources even if Droid might deduplicate or shadow them, and leaves runtime, managed and plugin resolution to the required manual Effective check.
+- Selection uses comma and pipe lists to identify conflicts, but can arm only a literal `Read` matcher. The build refused multiple matching commands and known duplicate sources even if Droid could deduplicate or shadow them. The operator checked **Effective** for runtime, managed, and plugin sources. For today's picker and refusal rules, see [Supported hook configuration](../docs/cli-reference.md#supported-hook-configuration).
 - The macOS probe tolerates the kernel's automatic provenance attribute and refuses other extended attributes or ACLs rather than dropping them in a config swap. Guarded restore preserves observed edits; a non-cooperating editor can still race the final comparison and rename.
 - The public interface does not identify the session that will claim or confirm its version. The report attributes its version to the helper's `droid --version`, not the live session. A killed foreground wait can leave a case armed until explicitly cancelled. A hard-killed wrapper cannot guarantee forwarding or a result and is never retried.

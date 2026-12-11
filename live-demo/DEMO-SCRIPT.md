@@ -1,81 +1,33 @@
-# Hooks Replay: five-minute demo
+# Present Hooks Replay in five minutes
 
-Use two terminals: **Helper** for shell commands and **Droid** for the running session. Give Droid at least 150 columns so the marker is easy to see. The [install and rehearsal guide](../hooks-cli/README.md) has the copy-and-paste commands, verification checks, and cleanup steps.
+**What to show:** Two Reads hit the same failing hook. Hooks Replay saves only the first input. The original command fails on that input offline, and the replacement succeeds.
 
-## Before the demo
+**Set up:** Follow [the quickstart's first two steps](../docs/quickstart.md#1-helper-set-up-the-demo). Copy the **Test prompt** before starting capture. Keep **Helper** and **Droid** visible, with Droid at least 150 columns wide so the marker is easy to read.
 
-In **Helper**, start at the repository root:
+## 1. Choose the failing hook
 
-```sh
-source live-demo/setup.sh
-```
+**Say:** “The Read succeeds. The hook that runs afterward fails. To reproduce the failure, we need the input the hook received.”
 
-**Copy the two-Read prompt now.** After you start `hooks capture`, Helper will not have a shell prompt until it finishes or you cancel.
+**Show:** Run `hooks capture` in Helper. Choose `1` (`python3 handler.py`) and press Enter to confirm. Show the case name and the marker. The other hook, `python3 quiet.py`, stays unchanged.
 
-In **Droid**, paste the printed launch block. If Droid asks whether to trust the disposable demo folder, check the displayed path and choose **Trust this folder**. Open `/hooks`, press Tab until **Effective**, and show the single Project row for `python3 handler.py`. Press Esc to close.
+## 2. Confirm the change, then capture one run
 
-## 1. Choose what to save
+**Say:** “The change is on disk. Before running a Read, we'll check that Droid loaded it.”
 
-**Say:** “The file read succeeds, but the hook that runs afterward fails. We need the input Droid sent to that hook, not just the prompt the developer typed.”
+**Show:** Open `/hooks` → **Effective** in Droid. Match the marked row to the marker shown in Helper. Point out the unmarked quiet hook. If the marker is missing or duplicated, press Ctrl+C in Helper instead of continuing.
 
-**Helper:**
+Press Esc and send the copied prompt. Show both `TypeError` failures (use Ctrl+O for details) and `PAIR_DONE`. When Helper returns to its shell prompt, show that it saved one input and restored the configuration. Reopen **Effective** in Droid to show both original commands.
 
-```sh
-hooks capture
-```
+## 3. Run both replays on the saved input
 
-Read the three labeled lines:
+**Show:** Leave Droid idle. In Helper, run `hooks report` and point out **Runs saved: 1** and **Original result: Failed (exit 1)**. The report excludes the saved input. Then run `hooks replay --original` to show the same `TypeError` and exit `1`. Run `hooks replay -- python3 fixed.py` to show `FIRST_REPLAY_DUMMY` and exit `0`.
 
-```text
-Runs after: Droid reads a file
-Command: python3 handler.py
-Event: PostToolUse/Read
-Capture the next run of this hook? [Y/n]
-```
+**Say:** “Same input, different command. We reproduced the failure and checked the fix without another Droid turn.”
 
-Press Enter. Point out the case name, **Project hook configuration updated.**, and the line **Before the next read, open /hooks → Effective and look for hr-…**.
+The staged failure is in `handler.py`, not evidence of a Droid bug. For a suspected product issue, show how support would [prepare an engineering handoff](../docs/support-handoff.md) with `hooks report --export`.
 
-## 2. Confirm, then run two reads
+## Optional: show cancellation
 
-**Say:** “The file changed on disk. Let's check that Droid has loaded it before we read anything.”
+Use a fresh trial and follow [Cancel before the first Read](../docs/verify-demo.md#cancel-before-the-first-read). Show the marker, cancel in Helper before sending the prompt, and show both original commands back in **Effective**. The next Read still runs the hook, but the cancelled case never saves input.
 
-**Droid:** Open `/hooks` and press Tab until **Effective**. Find the single row starting with `: hr-<marker>;`, matching the marker shown in Helper. If it is missing or duplicated, press Ctrl+C in Helper and do not send the prompt. Otherwise press Esc and paste the prompt copied during setup.
-
-Show both TypeErrors (Ctrl+O opens native details) and `PAIR_DONE`. Wait for the Helper shell prompt to return. Point out the final lines:
-
-```text
-Saved input from one hook run.
-Original project hook configuration restored on disk.
-Capture complete. Ready to report or replay.
-```
-
-If the hook result is still pending when the first line appears, that line reads `Saved input from one hook run. Waiting for the hook result.`
-
-**Say:** “The original hook command ran twice. Only the input from the first run was saved.” Reopen **Effective** in Droid to show `python3 handler.py` again.
-
-## 3. Share the report and replay the same input
-
-**Helper:** With Droid idle, enter these commands one at a time:
-
-```sh
-hooks report
-hooks replay --original
-hooks replay -- python3 fixed.py
-```
-
-Point out the six report fields and that `invocations` is `1`. The report does not include file contents, commands, or local paths. The original replay shows the same TypeError and `Original replay failed (exit 1).` The replacement shows `FIRST_REPLAY_DUMMY` and `Replacement replay succeeded (exit 0).` Run the [exact verification checks](../hooks-cli/README.md#verification) separately, not on screen.
-
-**Say:** “Same input, different command. We reproduced the failure and verified the fix without another Droid turn.”
-
-## Optional: cancel before saving input
-
-Use `source live-demo/setup.sh --cancel` from the repository root to get a fresh copy and the one-Read prompt. Copy it before starting capture. Paste the printed launch block in **Droid**. If Droid asks whether to trust the disposable demo folder, check the displayed path and choose **Trust this folder**. Start `hooks capture`, press Enter, confirm the marker in **Droid**, then press Ctrl+C in **Helper** without running a tool. Show both outcomes:
-
-```text
-Cancelled before saving any hook input.
-Original project hook configuration restored on disk.
-```
-
-Check the original hook command in **Effective** before sending the pre-copied prompt. One hook run should fail as before, with no saved input.
-
-Follow the guide to delete finished cases. Keep saved input and audit data private. Share only the reviewed report.
+[Verify the results](../docs/verify-demo.md) separately from the presentation. [Clean up](../docs/verify-demo.md#clean-up) when finished, and keep captures and audits local.
