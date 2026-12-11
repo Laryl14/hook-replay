@@ -38,9 +38,9 @@ Fix the underlying issue, confirm restoration, and capture again if you can repr
 If the helper couldn't restore automatically, keep other sessions, config editors, and sync paused. Don't overwrite the current file blindly. The helper restores automatically only when the current file still matches the temporary snapshot with the expected metadata. If it already matches the original, the helper records restoration without rewriting it.
 
 1. Identify the case with `hooks status`. Compare `.factory/hooks.json` with `original.json` and `armed.json` in the [private case directory](cli-reference.md#private-case-storage). Keep these files local.
-2. Save a separate local copy of any edits. If you decide to put the original back, restore its bytes and permissions before reapplying your changes.
+2. Save a separate local copy of any edits. If you decide to put the original back, restore the bytes from `original.json` and the original permissions and group from `mode` and `gid` in `case.json`. The snapshot itself is private (`0600`), so don't copy its permissions. The recorded mode is decimal: for example, `420` is `0644` in octal. On macOS, `stat -f '%Lp %g' .factory/hooks.json` shows the current octal mode and numeric group ID.
 3. Run `hooks recover` (with the case name if needed). Confirm `Original project hook configuration restored on disk.` before reapplying the edits.
-4. Reopen **Effective** in every affected Droid session and check that the temporary command is gone, or exit the session. Keep the CLI installed until those sessions can't use the temporary command.
+4. Reopen **Effective** in every affected Droid session and check that the temporary command is gone, or exit the session. Keep the CLI installed until those sessions can't use the temporary command. Then reapply any saved edits.
 
 Use **cancel** to stop a case that's still waiting. Use **recover** to reconcile an interrupted operation or verify restoration after resolving a conflict. Recover doesn't re-arm a case or rerun the original hook.
 

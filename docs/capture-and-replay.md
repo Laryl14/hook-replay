@@ -54,6 +54,12 @@ hooks replay -- python3 fixed.py
 
 Check the replacement's output against what the original Read should produce, not just its exit status. Replay doesn't reconstruct the original environment or prove downstream delivery.
 
+### Apply the fix in Droid
+
+Replay doesn't update your hook script or `.factory/hooks.json`. To use the fix on future Reads, first [confirm restoration](#3-check-restoration). Then update the original script or change the hook command in `.factory/hooks.json` to point to the replacement.
+
+Reopen `/hooks` → **Effective** and check that the intended command is loaded without the capture marker. Run a fresh Read and verify the hook's behavior in Droid before calling the fix done.
+
 ## 5. Review the report and delete the case
 
 ```sh

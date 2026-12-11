@@ -109,6 +109,8 @@ Replacement replay succeeded (exit 0).
 
 Check both the output and the exit status. `FIRST_REPLAY_DUMMY` is the value in `first.txt`, so you know the fix processed the first Read, not the second. Neither replay changes the saved input.
 
+This tests `fixed.py` on the saved input. It doesn't install the fix or change which hook Droid runs next.
+
 ## Next steps
 
 - [Clean up the trial](verify-demo.md#clean-up).

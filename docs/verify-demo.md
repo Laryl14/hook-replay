@@ -69,7 +69,7 @@ test "$original_status" -eq 1 && test "$fixed_status" -eq 0 &&
 Check that the fixed command used the first fixture, that the original replay received the first run's input, and that neither replay changed the saved bytes:
 
 ```sh
-python3 - "$trial/fixed-output.json" <<'PY'
+python3 - "$trial/fixed-output.json" <<'PY' &&
 import json, pathlib, sys
 
 expected = pathlib.Path("first.txt").read_text().strip().split("=", 1)[1]
@@ -81,8 +81,10 @@ assert [record["fixture"] for record in audit] == ["first.txt", "second.txt", "f
 assert (audit[2]["bytes"], audit[2]["sha256"]) == (audit[0]["bytes"], audit[0]["sha256"])
 print("Both replays used the first Read's input.")
 PY
-shasum -a 256 -c "$trial/event-before.sha256"
+  shasum -a 256 -c "$trial/event-before.sha256"
 ```
+
+Expect `Both replays used the first Read's input.` followed by a line ending in `event.json: OK`. If the Python checks fail, the checksum check doesn't run.
 
 ## Cancel before the first Read
 

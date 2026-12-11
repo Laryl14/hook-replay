@@ -12,7 +12,21 @@ From the same working directory where you ran capture:
 hooks report --export
 ```
 
-This prints Markdown you can copy. If you want a file instead:
+For a completed demo capture, the output starts like this:
+
+```text
+# Hooks Replay engineering handoff
+
+## Recorded by Hooks Replay
+
+- Hook: `PostToolUse/Read`
+- Capture state: `complete`
+- On-disk restoration state: `restored`
+- Original hook process outcome: Exit 1
+- Read response type: Text (`str`)
+```
+
+`Exit 1` is the original demo hook's result, not an export error. Copy the Markdown from the terminal, or save it to a file:
 
 ```sh
 hooks report --export > handoff.md
@@ -23,6 +37,10 @@ If the project has multiple cases, add the case name before `--export`. The expo
 Under **Complete before sending**, fill in where the Read came from and the client and runtime versions you can confirm. Leave unknown values as **Unknown**. In particular, the helper's version probe doesn't identify the originating app or confirm the version that ran the hook. Describe what you expected, what happened, how to reproduce it, and who or what is affected.
 
 Review the handoff before sharing it through the appropriate support channel. If you add an error excerpt, redact private details. Don't attach raw captures, configuration snapshots, transcripts, or unreviewed hook output.
+
+### If `--export` isn't recognized
+
+If you see `unrecognized arguments: --export`, run `hooks report --help` in the same terminal. If `--export` is missing and you're using the demo, finish or cancel any active capture and confirm restoration. Then rerun `source live-demo/setup.sh` from the repository root and [capture a new case](quickstart.md). Setup installs the CLI from this checkout in a fresh demo project. It doesn't carry over old cases.
 
 ## If no case exists
 
