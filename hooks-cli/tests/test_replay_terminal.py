@@ -1,3 +1,4 @@
+from pathlib import Path
 import shlex
 import signal
 import sys
@@ -19,6 +20,28 @@ def test_replay_help_describes_both_forms_without_a_case(project):
     assert "Everything after -- is passed as the replacement program and its arguments" in help_text
     assert "hooks replay --original" in help_text
     assert "hooks replay case-0123456789ab -- python3 fixed.py" in help_text
+
+
+def test_demo_replay_prints_a_concise_hook_reply(project):
+    demo = Path(__file__).resolve().parents[2] / "live-demo"
+    (project.path / "fixed.py").write_bytes((demo / "fixed.py").read_bytes())
+    project.env["TERM"] = "dumb"
+    raw = event("inventory=FIRST_REPLAY_DUMMY\n")
+    with project.running_capture() as foreground:
+        project.start(foreground)
+        assert project.dispatch(project.wrapper(), raw).returncode == 0
+        foreground.communicate(timeout=5)
+
+    args = ["replay", "--", sys.executable, "fixed.py"]
+    response = b'{"systemMessage": "Processed inventory: FIRST_REPLAY_DUMMY"}\n'
+    assert run_with_terminals(project, args, True, True) == (
+        0, response,
+        b"Replacement replay: using saved input offline.\n"
+        b"\nReplacement replay succeeded (exit 0).\n",
+    )
+    for terminal_stdout, terminal_stderr in ((True, False), (False, True), (False, False)):
+        assert run_with_terminals(project, args, terminal_stdout, terminal_stderr) == (0, response, b"")
+    assert (project.case() / "event.json").read_bytes() == raw
 
 
 @pytest.mark.parametrize("original", [True, False], ids=["original", "replacement"])

@@ -1016,6 +1016,18 @@ def reporting_environment():
     return os_name, architecture, helper_version or "Unknown"
 
 
+def read_export_input(case):
+    try:
+        with os.fdopen(private_fd(case / "event.json", os.O_RDONLY), "rb") as event:
+            raw = event.read(CAPTURE_LIMIT + 1)
+    except (OSError, ReplayError):
+        return None, None
+    # A valid JSON envelope cannot contain a standalone Markdown fence.
+    if len(raw) <= CAPTURE_LIMIT and (kind := event_type(raw)) is not None:
+        return raw, kind
+    return None, None
+
+
 def export_report(root, name):
     cases = {}
     for case in case_dirs(root):
@@ -1029,26 +1041,32 @@ def export_report(root, name):
         status, result_type = report_result(json_object(private_read(case / "result.json")))
     except (OSError, ReplayError):
         status, result_type = None, None
-    if isinstance(status, int):
-        outcome = f"Exit {status}" if status <= 255 else "Unavailable"
-    else:
-        outcome = status or "Unavailable"
+    if isinstance(status, int) and status > 255:
+        status = None
+    outcome = f"Exit {status}" if isinstance(status, int) else status or "Unavailable"
+    outcome_role = "warning" if status is None else "error" if status else "success"
+    raw, input_type = read_export_input(case)
+    result_type = result_type or input_type
     response = f"{READ_TYPES[result_type]} (`{result_type}`)" if result_type else "Unavailable"
     droid = report_droid_version(export_version(manifest["droid_version"].get("version")))
     os_name, architecture, helper_version = reporting_environment()
     lines = [
-        "# Hooks Replay engineering handoff",
+        styled("# Hooks Replay engineering handoff", "heading"),
         "",
-        "## Recorded by Hooks Replay",
+        f"{styled('**Sensitive:**', 'warning')} This handoff can contain private file contents, paths, or secrets.",
+        "Review and redact before sharing through a private support channel.",
         "",
+        styled("## Recorded by Hooks Replay", "heading"),
+        "",
+        f"- Case: `{case.name}`",
         f"- Hook: `{SELECTOR}`",
         f"- Capture state: `{manifest['capture']}`",
     ]
     if reason := manifest.get("reason"):
-        lines.append(f"- Capture reason: `{reason}`. {REASONS[reason]}")
+        lines.append(f"- Capture reason: {styled(f'`{reason}`. {REASONS[reason]}', 'warning')}")
     lines.extend([
         f"- On-disk restoration state: `{manifest['restore']}`",
-        f"- Original hook process outcome: {outcome}",
+        f"- Original hook process outcome: {styled(outcome, outcome_role)}",
         f"- Read response type: {response}",
         f"- Droid version probe at capture: {droid}",
         f"- Reporting host: {os_name}, {architecture}",
@@ -1057,21 +1075,44 @@ def export_report(root, name):
         "The hook process outcome doesn't say how Droid handled it. Restoration state is",
         "from the case record, not the settings loaded in Droid.",
         "",
-        "## Complete before sending",
+        styled("## Complete before sending", "heading"),
         "",
         "Hooks Replay can't identify the originating surface or confirm the runtime version.",
-        "Fill in what you can verify. Review and redact the handoff before sharing it.",
+        "Fill in what you can verify. Hook stdout and stderr aren't recorded.",
         "",
         "- Surface that initiated the Read (operator-reported; CLI, desktop, web, IDE, headless, or other): Unknown",
         "- Client name and version (operator-reported): Unknown",
         "- Confirmed Droid runtime version (operator-reported): Unknown",
-        "- Expected behavior:",
-        "- Actual behavior:",
-        "- Minimal reproduction steps:",
+        "- Expected behavior in Droid:",
+        "- Observed behavior in Droid:",
+        "- Steps to reproduce in the originating client:",
         "- Impact and frequency:",
-        "- Reviewed evidence excerpt (optional):",
+        "- Reviewed traceback or runtime log excerpt (optional):",
+        "",
+        styled("## Reproduce the recorded run (unredacted)", "heading"),
+        "",
+        f"If you have the complete local case, run `hooks replay {case.name} --original`.",
+        "From this handoff, save the captured JSON below and feed it as stdin to a trusted copy",
+        "of the original hook. Use the recorded working directory or its equivalent and supply",
+        "any setup the hook needs. The original environment isn't captured.",
+        "",
+        styled("### Original hook command and working directory", "heading"),
+        "",
+        "```json",
+        json.dumps({"command": manifest["command"], "cwd": manifest["cwd"]}, indent=2),
+        "```",
+        "",
+        styled("### Captured hook input (stdin)", "heading"),
+        "",
     ])
-    print("\n".join(lines))
+    if raw is None:
+        lines.append(styled("Unavailable (no readable saved input).", "warning"))
+    output = sys.stdout.buffer
+    output.write(("\n".join(lines) + "\n").encode("utf-8"))
+    if raw is not None:
+        output.write(b"```json\n")
+        output.write(raw)
+        output.write(b"\n```\n")
     return 0
 
 
@@ -1093,7 +1134,8 @@ def parse_args(argv):
         if name == "report":
             formats = sub.add_mutually_exclusive_group()
             formats.add_argument("--json", action="store_true", help="show JSON even in a terminal")
-            formats.add_argument("--export", action="store_true", help="print an editable Markdown engineering handoff")
+            formats.add_argument("--export", action="store_true",
+                                 help="print a Markdown engineering handoff with unredacted hook input")
     replay = commands.add_parser(
         "replay",
         help="run a command with saved hook input",

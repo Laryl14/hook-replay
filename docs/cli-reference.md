@@ -2,7 +2,7 @@
 
 Run `hooks` from the working directory that contains the target `.factory/hooks.json`. For step-by-step instructions, see [Capture and replay a hook](capture-and-replay.md).
 
-The `hooks` CLI and live demo setup use color for terminal messages. Set `NO_COLOR=1` to turn it off (for example, `NO_COLOR=1 hooks status`). Redirected streams, JSON reports, and Markdown handoffs don't get color added.
+The `hooks` CLI and live demo setup use color for terminal messages, including the headings and outcomes in `hooks report --export`. Set `NO_COLOR=1` to turn it off. Color is also off when `TERM=dumb`, when output is redirected, and in JSON reports.
 
 ## Commands
 
@@ -13,7 +13,7 @@ The `hooks` CLI and live demo setup use color for terminal messages. Set `NO_COL
 | `hooks cancel [case]` | Cancels a waiting capture and attempts to restore the configuration. | If cancellation wins, the case has no saved input. If a run already started, the command refuses to cancel. |
 | `hooks recover [case]` | Reconciles an interrupted case and retries guarded restoration. | Prints case status. Check the restoration message before starting another capture. |
 | `hooks report [case] [--json]` | Summarizes the original run of a complete case. | Prints the report. It doesn't run the hook again. |
-| `hooks report [case] --export` | Prepares an engineering handoff from case metadata. | Prints editable Markdown to stdout, including for cases with no saved input. |
+| `hooks report [case] --export` | Prepares an engineering handoff with the recorded run and replay details. | Prints editable Markdown with unredacted hook input when available. |
 | `hooks replay [case] --original` | Runs the recorded shell command with the saved input. | Forwards the command's output and exit status or signal. |
 | `hooks replay [case] -- <program> [args...]` | Runs the named program and arguments with the saved input, without an extra shell. | Same behavior as the original replay, but uses the supplied command. |
 | `hooks delete <case>` | Removes the named local case. | Prints `Deleted case <case>.` if the case is no longer outstanding. |
@@ -62,7 +62,7 @@ Example JSON from a completed case:
 | `exit_status` | The original command's numeric exit code, or a string such as `"signal SIGTERM"`. In the terminal, see **Original result**. |
 | `read_response_type` | Type of `tool_response`, for example `"str"` for text or `"dict"` for an object. If absent, the value is `"missing"`. |
 
-The report excludes commands, paths, input values, and raw hook output. Review it before sharing.
+The terminal summary and JSON report exclude commands, paths, input values, and raw hook output. Review them before sharing.
 
 ### Export an engineering handoff
 
@@ -70,9 +70,9 @@ The report excludes commands, paths, input values, and raw hook output. Review i
 hooks report --export
 ```
 
-Copy the Markdown from the terminal, or run `hooks report --export > handoff.md` to save it. Both produce the same document. Don't combine `--export` with `--json`.
+The handoff includes the case ID, original hook outcome, version and host details, recorded command and working directory, and the saved stdin. **It can contain private file contents, paths, or secrets.** Review and redact it before sending it through a private support channel. Don't combine `--export` with `--json`.
 
-The export reads the recorded case state without opening the saved input or recovering the case. It works for waiting, cancelled, incomplete, and complete cases, including ones that need restoration. It leaves the originating surface and client and runtime versions unknown for support to fill in. See [Prepare a support handoff](support-handoff.md) for what to check before sharing.
+Export works for waiting, cancelled, incomplete, and complete cases, including ones that need restoration. It marks missing or unreadable input as **Unavailable**. Export doesn't run the hook, recover the case, or send anything. It leaves the originating surface, client version, and confirmed runtime version unknown for support to fill in. See [Prepare a support handoff](support-handoff.md) for how to save and review the Markdown.
 
 ## `hooks replay`
 
@@ -94,4 +94,4 @@ The default location is `~/Library/Application Support/hook-replay/<project-id>/
 
 To use a different base directory, set `HOOK_REPLAY_HOME` to an absolute path outside the checkout. Use the same setting for capture and subsequent commands. The base directory and case directories must be owned by you with mode `0700`, and case files use `0600`. Symlinked and unsafe locations are refused.
 
-Keep `event.json`, `case.json`, `original.json`, `armed.json`, and other case files local. They can contain private data even when the report doesn't.
+Keep `event.json`, `case.json`, `original.json`, `armed.json`, and other case files local. Treat the Markdown handoff as sensitive too.

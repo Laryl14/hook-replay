@@ -54,7 +54,7 @@ print("Both JSON reports describe the first live hook run.")
 PY
 ```
 
-In place of the quickstart's two replay commands, run this block once. The original replay should show the `TypeError` and terminal outcome message. The replacement redirects stdout, so you should see no replay announcement or outcome line for it. Both commands should keep the saved input unchanged.
+In place of the quickstart's two replay commands, run this block once. The original replay should show the `TypeError` and terminal outcome message. The replacement redirects stdout to save just the hook's JSON, without terminal replay messages. Both commands should keep the saved input unchanged.
 
 ```sh
 shasum -a 256 "$case_dir/event.json" > "$trial/event-before.sha256"
@@ -74,7 +74,7 @@ import json, pathlib, sys
 
 expected = pathlib.Path("first.txt").read_text().strip().split("=", 1)[1]
 assert json.loads(pathlib.Path(sys.argv[1]).read_text()) == {
-    "systemMessage": f"DEMO: processed inventory={expected}"
+    "systemMessage": f"Processed inventory: {expected}"
 }
 audit = [json.loads(line) for line in pathlib.Path("audit.jsonl").read_text().splitlines()]
 assert [record["fixture"] for record in audit] == ["first.txt", "second.txt", "first.txt"]

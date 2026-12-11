@@ -9,4 +9,4 @@ content = event["tool_response"]
 key, separator, value = content.strip().partition("=")
 if (key, separator) != ("inventory", "=") or not value or "\n" in value:
     sys.exit("expected one inventory record")
-print(json.dumps({"systemMessage": f"DEMO: processed inventory={value}"}))
+print(json.dumps({"systemMessage": f"Processed inventory: {value}"}))

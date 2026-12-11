@@ -66,6 +66,6 @@ Reopen `/hooks` → **Effective** and check that the intended command is loaded 
 hooks report
 ```
 
-The report describes the original captured run, not either replay. Review it before sharing. Don't share `event.json`, configuration snapshots, audit files, or replay output, which can contain file contents or other private data. See the [report fields and storage location](cli-reference.md#hooks-report).
+The report describes the original captured run, not either replay. It doesn't print the saved input. For engineering triage, `hooks report --export` includes the unredacted test case. [Review and redact the handoff](support-handoff.md) before sharing it, and keep the case files local.
 
 When you no longer need the capture, run `hooks status` to check its state and case name. Then run `hooks delete` followed by that case name. You must wait for any in-flight capture and resolve restoration before you delete the case.

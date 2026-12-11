@@ -20,11 +20,11 @@ Press Esc and send the copied prompt. Show both `TypeError` failures (use Ctrl+O
 
 ## 3. Run both replays on the saved input
 
-**Show:** Leave Droid idle. In Helper, run `hooks report` and point out **Runs saved: 1** and **Original result: Failed (exit 1)**. The report excludes the saved input. Then run `hooks replay --original` to show the same `TypeError` and exit `1`. Run `hooks replay -- python3 fixed.py` to show `FIRST_REPLAY_DUMMY` and exit `0`.
+**Show:** Leave Droid idle. In Helper, run `hooks report` and point out **Runs saved: 1** and **Original result: Failed (exit 1)**. The report excludes the saved input. Then run `hooks replay --original` to show the same `TypeError` and exit `1`. Run `hooks replay -- python3 fixed.py`. Point out `FIRST_REPLAY_DUMMY` in the hook's JSON reply and exit `0`.
 
-**Say:** “Same input, different command. We reproduced the failure and checked the fix without another Droid turn.”
+**Say:** “Same saved input, fixed hook. The JSON is its reply, and that inventory value came from the first saved Read.”
 
-The staged failure is in `handler.py`, not evidence of a Droid bug. For a suspected product issue, show how support would [prepare an engineering handoff](../docs/support-handoff.md) with `hooks report --export`.
+The staged failure is in `handler.py`, not evidence of a Droid bug. On this disposable capture, run `hooks report --export` and point out the original result, captured stdin, and replay details. In a real case, [review and redact the handoff](../docs/support-handoff.md) before sharing.
 
 ## Optional: show cancellation
 

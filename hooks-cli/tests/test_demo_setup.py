@@ -269,5 +269,5 @@ def test_installed_cli_captures_and_replays_either_demo_hook(demo_env, choice):
     assert (replay.returncode, replay.stdout, replay.stderr) == (live.returncode, live.stdout, live.stderr)
     fixed = run(["hooks", "replay", "--", "python3", "fixed.py"])
     assert fixed.returncode == 0 and not fixed.stderr
-    assert json.loads(fixed.stdout) == {"systemMessage": "DEMO: processed inventory=FIRST_REPLAY_DUMMY"}
+    assert json.loads(fixed.stdout) == {"systemMessage": "Processed inventory: FIRST_REPLAY_DUMMY"}
     assert saved.read_bytes() == raw

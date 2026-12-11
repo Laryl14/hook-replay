@@ -102,14 +102,14 @@ hooks replay -- python3 fixed.py
 
 ```text
 Replacement replay: using saved input offline.
-{"systemMessage": "DEMO: processed inventory=FIRST_REPLAY_DUMMY"}
+{"systemMessage": "Processed inventory: FIRST_REPLAY_DUMMY"}
 
 Replacement replay succeeded (exit 0).
 ```
 
-Check both the output and the exit status. `FIRST_REPLAY_DUMMY` is the value in `first.txt`, so you know the fix processed the first Read, not the second. Neither replay changes the saved input.
+The fixed hook reads `tool_response` as text. `FIRST_REPLAY_DUMMY` matches the value in `first.txt`, so you know it processed the first Read, not the second. Exit `0` means the fixed hook completed successfully.
 
-This tests `fixed.py` on the saved input. It doesn't install the fix or change which hook Droid runs next.
+The JSON comes from `fixed.py`, not from Hooks Replay. In a live run, Droid shows [`systemMessage`](https://docs.factory.com/harness/hooks#hook-output) to the user as a hook warning, not as a prompt to the model. Offline replay only prints it. It doesn't send anything to a running Droid session, change the saved input, or install the fix.
 
 ## Next steps
 

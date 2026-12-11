@@ -13,7 +13,7 @@ Reproduce a Droid hook failure with the exact input the hook received. Hooks Rep
 
 Hooks Replay runs on macOS with Python 3.11 or later. It temporarily edits the project's `.factory/hooks.json`. Check `/hooks` → **Effective** in Droid before triggering a capture and again after the original configuration is restored. A capture is project-wide, not tied to one Droid session.
 
-The saved input can contain file contents. Keep the case local and review `hooks report` before sharing it.
+Keep case files local. `hooks report --export` includes the unredacted hook input and replay details. [Review and redact the handoff](docs/support-handoff.md) before sharing it.
 
 ## Demo and project history
 
